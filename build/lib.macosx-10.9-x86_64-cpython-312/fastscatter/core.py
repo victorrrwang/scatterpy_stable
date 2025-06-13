@@ -739,10 +739,9 @@ class FastScatterPlot:
             y_pop = y[mask]
             color = np.array(color_map[lab], dtype=np.float32)
             # Rasterize using the selected backend
+            rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), 255], dtype=np.uint8)  # always alpha=1.0
             if self.backend in ["hyper_fast", "hyper_fast_RGBWT"]:
                 rgbwt_buffer = np.zeros((H, W, 5), dtype=np.float32)
-                # Use alpha for this population
-                rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), int(alpha*255)], dtype=np.uint8)
                 scatter_points_rgbwt_c(
                     np.column_stack((x_pop, y_pop)),
                     rgba_color,
@@ -755,7 +754,6 @@ class FastScatterPlot:
                 rgbwt_to_rgba_c(rgbwt_buffer, rgba_layer)
                 layers[i] = rgba_layer.astype(np.float32) / 255.0
             elif self.backend == "hyper_fast_RGBA":
-                rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), int(alpha*255)], dtype=np.uint8)
                 rgba_layer = np.zeros((H, W, 4), dtype=np.uint8)
                 scatter_points_direct_rgba_c(
                     np.column_stack((x_pop, y_pop)),
@@ -766,7 +764,6 @@ class FastScatterPlot:
                 )
                 layers[i] = rgba_layer.astype(np.float32) / 255.0
             elif self.backend == "ultra_optimized":
-                rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), int(alpha*255)], dtype=np.uint8)
                 rgba_layer = np.zeros((H, W, 4), dtype=np.uint8)
                 scatter_points_numpy_optimized_c(
                     np.column_stack((x_pop, y_pop)),
@@ -777,7 +774,6 @@ class FastScatterPlot:
                 )
                 layers[i] = rgba_layer.astype(np.float32) / 255.0
             elif self.backend == "zero_copy":
-                rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), int(alpha*255)], dtype=np.uint8)
                 rgba_layer = np.zeros((H, W, 4), dtype=np.uint8)
                 scatter_points_preallocated_c(
                     np.column_stack((x_pop, y_pop)),
@@ -814,11 +810,11 @@ class FastScatterPlot:
         return self
 
 # Convenience function for quick plotting
-def scatter(x, y, colors=None, alpha=0.5, color='blue', width=800, height=600, 
+def scatter(x, y, colors=None,  color='blue', width=800, height=600, 
            dpi=100, backend="hyper_fast", **kwargs):
     """Quick scatter plot function similar to matplotlib.pyplot.scatter."""
     plot = FastScatterPlot(width=width, height=height, dpi=dpi, backend=backend)
-    plot.scatter(x, y, colors=colors, alpha=alpha, color=color)
+    plot.scatter(x, y, colors=colors, color=color)
     
     # Apply any additional matplotlib-style kwargs
     if 'title' in kwargs:
@@ -865,7 +861,9 @@ def scale_toward_white(rgbwt, base_color=(0, 0, 255), whiteness=0.9, gamma=None)
 def blend_rgba_float3(layers, alpha=0.6):
     """
     Blend a list of RGBA float images (shape: (n_pops, H, W, 4)).
-    For overlapping pixels, decrease transparency (increase alpha).
+    For each pixel:
+      - If only one population contributes, use its color and alpha=1.
+      - If multiple populations contribute, blend using the user-specified alpha.
     Args:
         layers: np.ndarray, shape (n_pops, H, W, 4), float32, values in [0, 1]
         alpha: float, blending factor for overlapping populations
@@ -874,19 +872,30 @@ def blend_rgba_float3(layers, alpha=0.6):
     """
     n_pops, H, W, _ = layers.shape
     out = np.zeros((H, W, 4), dtype=np.float32)
-    alpha_acc = np.zeros((H, W), dtype=np.float32)
-    color_acc = np.zeros((H, W, 3), dtype=np.float32)
+    # Count how many pops contribute to each pixel
+    pop_mask = layers[..., 3] > 0
+    pop_count = np.sum(pop_mask, axis=0)
+    # For single-pop pixels: just copy the color from the contributing pop
+    single_mask = pop_count == 1
     for i in range(n_pops):
-        layer = layers[i]
-        a = layer[..., 3]
-        mask = a > 0
+        mask = (pop_mask[i] & single_mask)
         for c in range(3):
-            color_acc[..., c][mask] += layer[..., c][mask] * a[mask]
-        alpha_acc[mask] += a[mask] * alpha
-    nonzero = alpha_acc > 0
-    for c in range(3):
-        out[..., c][nonzero] = color_acc[..., c][nonzero] / (alpha_acc[nonzero] + 1e-8)
-    out[..., 3] = np.clip(alpha_acc, 0, 1)
+            out[..., c][mask] = layers[i, ..., c][mask]
+        out[..., 3][mask] = 1.0
+    # For multi-pop pixels: blend using user alpha
+    multi_mask = pop_count > 1
+    if np.any(multi_mask):
+        color_acc = np.zeros((H, W, 3), dtype=np.float32)
+        alpha_acc = np.zeros((H, W), dtype=np.float32)
+        for i in range(n_pops):
+            a = layers[i, ..., 3]
+            mask = (a > 0) & multi_mask
+            for c in range(3):
+                color_acc[..., c][mask] += layers[i, ..., c][mask] * a[mask]
+            alpha_acc[mask] += a[mask] * alpha
+        for c in range(3):
+            out[..., c][multi_mask] = color_acc[..., c][multi_mask] / (alpha_acc[multi_mask] + 1e-8)
+        out[..., 3][multi_mask] = np.clip(alpha_acc[multi_mask], 0, 1)
     return out
 
 if _HAS_NUMBA:
