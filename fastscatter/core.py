@@ -335,4 +335,179 @@ def create_color_array(n_points, color=None, alpha=128):
             raise ValueError("Color array must be 1D or 2D")
     
     else:
-        raise ValueError("Unsupported color format") 
+        raise ValueError("Unsupported color format")
+
+
+def scatter_points_ultra_optimized(xy, rgba, x_min, x_max, y_min, y_max, width, height):
+    """
+    Ultra-optimized scatter plotting using numpy's memory layout advantages.
+    
+    This function leverages numpy's contiguous memory layout and processes
+    points in blocks for optimal cache performance. It's designed to be
+    faster than scattermore by eliminating array conversion overhead.
+    
+    Parameters:
+    -----------
+    xy : ndarray, shape (n_points, 2), dtype=float64
+        Point coordinates as [x, y] pairs. Must be C-contiguous.
+    rgba : ndarray, shape (4,) or (n_points, 4), dtype=uint8
+        Color values as RGBA (0-255). Must be C-contiguous.
+    x_min, x_max, y_min, y_max : float
+        Data bounds for coordinate transformation
+    width, height : int
+        Output image dimensions in pixels
+        
+    Returns:
+    --------
+    ndarray, shape (height, width, 4), dtype=uint8
+        RGBA image array
+        
+    Notes:
+    ------
+    - Arrays must be C-contiguous for optimal performance
+    - Uses block processing for better cache efficiency
+    - Eliminates Python-C array conversion overhead
+    - Target: <0.3s for 10M points
+    """
+    # Ensure arrays are contiguous for maximum performance
+    if not xy.flags['C_CONTIGUOUS']:
+        xy = np.ascontiguousarray(xy, dtype=np.float64)
+    if not rgba.flags['C_CONTIGUOUS']:
+        rgba = np.ascontiguousarray(rgba, dtype=np.uint8)
+    
+    # Create contiguous output array
+    output = np.zeros((height, width, 4), dtype=np.uint8, order='C')
+    
+    # Call ultra-optimized C function
+    _scatter_core.scatter_points_numpy_optimized_c(
+        xy, rgba, output, x_min, x_max, y_min, y_max, width, height
+    )
+    
+    return output
+
+
+def scatter_points_zero_copy(xy, rgba, x_min, x_max, y_min, y_max, width, height, output_buffer=None):
+    """
+    Zero-copy scatter plotting that works directly with pre-allocated buffers.
+    
+    This function eliminates all array allocation overhead by working directly
+    with pre-allocated numpy arrays or raw memory buffers. This is the fastest
+    possible approach for repeated plotting operations.
+    
+    Parameters:
+    -----------
+    xy : ndarray, shape (n_points, 2), dtype=float64
+        Point coordinates as [x, y] pairs
+    rgba : ndarray, shape (4,) or (n_points, 4), dtype=uint8
+        Color values as RGBA (0-255)
+    x_min, x_max, y_min, y_max : float
+        Data bounds for coordinate transformation
+    width, height : int
+        Output image dimensions in pixels
+    output_buffer : ndarray, optional
+        Pre-allocated output buffer. If None, creates new array.
+        
+    Returns:
+    --------
+    ndarray, shape (height, width, 4), dtype=uint8
+        RGBA image array (same as output_buffer if provided)
+        
+    Notes:
+    ------
+    - For maximum performance, pre-allocate output_buffer
+    - Reuse the same buffer for multiple plots to eliminate allocation overhead
+    - Target: <0.25s for 10M points with pre-allocated buffer
+    """
+    if output_buffer is None:
+        output_buffer = np.zeros((height, width, 4), dtype=np.uint8, order='C')
+    else:
+        # Clear the buffer
+        output_buffer.fill(0)
+    
+    # Ensure input arrays are contiguous
+    if not xy.flags['C_CONTIGUOUS']:
+        xy = np.ascontiguousarray(xy, dtype=np.float64)
+    if not rgba.flags['C_CONTIGUOUS']:
+        rgba = np.ascontiguousarray(rgba, dtype=np.uint8)
+    
+    # Call zero-copy C function
+    _scatter_core.scatter_points_numpy_optimized_c(
+        xy, rgba, output_buffer, x_min, x_max, y_min, y_max, width, height
+    )
+    
+    return output_buffer
+
+
+class FastScatterBuffer:
+    """
+    High-performance scatter plotting with persistent buffers.
+    
+    This class maintains pre-allocated buffers to eliminate allocation overhead
+    for repeated plotting operations. It's designed for applications that need
+    to render many scatter plots with the same dimensions.
+    
+    Example:
+    --------
+    >>> buffer = FastScatterBuffer(1024, 1024)
+    >>> for data_batch in data_batches:
+    ...     image = buffer.scatter(xy, rgba, x_min, x_max, y_min, y_max)
+    ...     # Process image...
+    """
+    
+    def __init__(self, width, height):
+        """Initialize with fixed dimensions."""
+        self.width = width
+        self.height = height
+        self.output_buffer = np.zeros((height, width, 4), dtype=np.uint8, order='C')
+        self._temp_xy = None
+        self._temp_rgba = None
+    
+    def scatter(self, xy, rgba, x_min, x_max, y_min, y_max):
+        """
+        Render scatter plot using persistent buffers.
+        
+        Parameters:
+        -----------
+        xy : ndarray, shape (n_points, 2)
+            Point coordinates
+        rgba : ndarray, shape (4,) or (n_points, 4)
+            Color values
+        x_min, x_max, y_min, y_max : float
+            Data bounds
+            
+        Returns:
+        --------
+        ndarray : The rendered image (same buffer reused)
+        """
+        # Ensure contiguous arrays, reusing temporary buffers if possible
+        if not xy.flags['C_CONTIGUOUS'] or xy.dtype != np.float64:
+            if self._temp_xy is None or self._temp_xy.shape[0] < xy.shape[0]:
+                self._temp_xy = np.empty((xy.shape[0], 2), dtype=np.float64, order='C')
+            self._temp_xy[:xy.shape[0]] = xy
+            xy = self._temp_xy[:xy.shape[0]]
+        
+        if not rgba.flags['C_CONTIGUOUS'] or rgba.dtype != np.uint8:
+            if rgba.ndim == 1:
+                if self._temp_rgba is None or self._temp_rgba.shape[0] < 4:
+                    self._temp_rgba = np.empty(4, dtype=np.uint8, order='C')
+                self._temp_rgba[:4] = rgba
+                rgba = self._temp_rgba[:4]
+            else:
+                if self._temp_rgba is None or self._temp_rgba.shape[0] < rgba.shape[0]:
+                    self._temp_rgba = np.empty((rgba.shape[0], 4), dtype=np.uint8, order='C')
+                self._temp_rgba[:rgba.shape[0]] = rgba
+                rgba = self._temp_rgba[:rgba.shape[0]]
+        
+        # Clear buffer and render
+        self.output_buffer.fill(0)
+        
+        _scatter_core.scatter_points_numpy_optimized_c(
+            xy, rgba, self.output_buffer, 
+            x_min, x_max, y_min, y_max, self.width, self.height
+        )
+        
+        return self.output_buffer
+    
+    def get_copy(self):
+        """Get a copy of the current buffer."""
+        return self.output_buffer.copy() 
