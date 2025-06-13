@@ -548,8 +548,8 @@ class FastScatterPlot:
         self.colors = None
         self.alpha = None
     
-    def scatter(self, x, y, colors=None, alpha=0.5, color='blue', whiteness=0.9, gamma=None, interpolation='none', x_min=-0.5, x_max=4.5, y_min=-0.5, y_max=4.5):
-        """Plot scatter points with matplotlib-like interface.
+    def scatter(self, x, y, colors=None, alpha=0.5, color='blue', whiteness=0.9, gamma=None, interpolation='none', x_min=-0.5, x_max=4.5, y_min=-0.5, y_max=4.5, return_raster=False):
+        """Plot scatter points with matplotlib-like interface or return raster only.
         
         Args:
             x (array): X coordinates
@@ -561,6 +561,9 @@ class FastScatterPlot:
             gamma (float or None): Gamma for density scaling (None=log, RGBWT backend only)
             interpolation (str): Interpolation method for imshow (default 'none').
             x_min, x_max, y_min, y_max (float): Data bounds for binning (default -0.5, 4.5)
+            return_raster (bool): If True, only return the raster (no axis/figure). Default False.
+        Returns:
+            self (default) or np.ndarray (if return_raster=True)
         """
         self.x = np.asarray(x, dtype=np.float64)
         self.y = np.asarray(y, dtype=np.float64)
@@ -631,6 +634,8 @@ class FastScatterPlot:
             )
         else:
             raise ValueError(f"Unknown backend: {self.backend}")
+        if return_raster:
+            return self.output
         if self.fig is None or self.ax is None:
             self.fig = plt.figure(figsize=self.figsize, dpi=self.dpi)
             self.ax = self.fig.add_subplot(111)
