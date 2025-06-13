@@ -6,7 +6,16 @@ for fast scatter plotting and image processing operations.
 """
 
 import numpy as np
+import matplotlib.pyplot as plt
 from . import _scatter_core
+from ._scatter_core import (
+    scatter_points_direct_rgba_c,
+    scatter_points_rgbwt_c,
+    rgbwt_to_rgba_c,
+    scatter_points_ultra_fast_c,
+    scatter_points_numpy_optimized_c,
+    scatter_points_preallocated_c
+)
 
 
 def scatter_points_rgba(xy, rgba, x_min, x_max, y_min, y_max, width, height):
@@ -510,4 +519,162 @@ class FastScatterBuffer:
     
     def get_copy(self):
         """Get a copy of the current buffer."""
-        return self.output_buffer.copy() 
+        return self.output_buffer.copy()
+
+
+class FastScatterPlot:
+    """High-performance scatter plotting class with matplotlib-like interface."""
+    
+    def __init__(self, width=800, height=600, dpi=100, backend="hyper_fast"):
+        """Initialize FastScatterPlot with matplotlib-like interface.
+        
+        Args:
+            width (int): Plot width in pixels
+            height (int): Plot height in pixels
+            dpi (int): Dots per inch for matplotlib figure
+            backend (str): Rendering backend to use
+        """
+        self.width = width
+        self.height = height
+        self.dpi = dpi
+        self.backend = backend
+        
+        # Create matplotlib figure and axis
+        self.fig = plt.figure(figsize=(width/dpi, height/dpi), dpi=dpi)
+        self.ax = self.fig.add_subplot(111)
+        
+        # Initialize output buffer
+        self.output = np.zeros((height, width, 4), dtype=np.uint8)
+        
+        # Store plot data
+        self.x = None
+        self.y = None
+        self.colors = None
+        self.alpha = None
+        
+    def scatter(self, x, y, colors=None, alpha=0.5, color='blue'):
+        """Plot scatter points with matplotlib-like interface.
+        
+        Args:
+            x (array): X coordinates
+            y (array): Y coordinates
+            colors (array, optional): Color values for each point
+            alpha (float): Alpha value for points (0-1)
+            color (str): Default color if colors not provided
+        """
+        self.x = np.asarray(x, dtype=np.float64)
+        self.y = np.asarray(y, dtype=np.float64)
+        
+        # Convert alpha to uint8 (0-255)
+        self.alpha = int(alpha * 255)
+        
+        # Handle colors
+        if colors is None:
+            # Convert matplotlib color string to RGBA
+            if isinstance(color, str):
+                from matplotlib.colors import to_rgba
+                r, g, b, a = to_rgba(color)
+                self.colors = np.array([int(r*255), int(g*255), int(b*255), self.alpha], dtype=np.uint8)
+            else:
+                self.colors = np.array([0, 0, 255, self.alpha], dtype=np.uint8)  # Default blue
+        else:
+            self.colors = np.asarray(colors, dtype=np.uint8)
+        
+        # Clear previous output
+        self.output.fill(0)
+        
+        # Render using selected backend
+        if self.backend == "hyper_fast":
+            scatter_points_direct_rgba_c(
+                np.column_stack((self.x, self.y)),
+                self.colors,
+                self.output,
+                np.min(self.x), np.max(self.x),
+                np.min(self.y), np.max(self.y),
+                self.width, self.height
+            )
+        elif self.backend == "ultra_optimized":
+            scatter_points_numpy_optimized_c(
+                np.column_stack((self.x, self.y)),
+                self.colors,
+                self.output,
+                np.min(self.x), np.max(self.x),
+                np.min(self.y), np.max(self.y),
+                self.width, self.height
+            )
+        elif self.backend == "zero_copy":
+            scatter_points_preallocated_c(
+                np.column_stack((self.x, self.y)),
+                self.colors,
+                np.min(self.x), np.max(self.x),
+                np.min(self.y), np.max(self.y),
+                self.width, self.height,
+                self.output
+            )
+        else:
+            raise ValueError(f"Unknown backend: {self.backend}")
+        
+        # Update matplotlib figure
+        self.ax.clear()
+        self.ax.imshow(self.output)
+        self.ax.set_xlim(0, self.width)
+        self.ax.set_ylim(self.height, 0)  # Flip y-axis to match image coordinates
+        self.ax.axis('off')  # Hide axes by default
+        
+        return self
+    
+    def set_title(self, title, **kwargs):
+        """Set plot title with matplotlib-like interface."""
+        self.ax.set_title(title, **kwargs)
+        return self
+    
+    def set_xlabel(self, label, **kwargs):
+        """Set x-axis label with matplotlib-like interface."""
+        self.ax.set_xlabel(label, **kwargs)
+        return self
+    
+    def set_ylabel(self, label, **kwargs):
+        """Set y-axis label with matplotlib-like interface."""
+        self.ax.set_ylabel(label, **kwargs)
+        return self
+    
+    def grid(self, visible=True, **kwargs):
+        """Show/hide grid with matplotlib-like interface."""
+        self.ax.grid(visible, **kwargs)
+        return self
+    
+    def save(self, filename, dpi=None):
+        """Save plot to file with matplotlib-like interface."""
+        if dpi is None:
+            dpi = self.dpi
+        self.fig.savefig(filename, dpi=dpi, bbox_inches='tight', pad_inches=0)
+        return self
+    
+    def get_image(self):
+        """Get the current image buffer."""
+        return self.output
+    
+    def show(self):
+        """Display the plot using matplotlib."""
+        plt.figure(self.fig)
+        plt.show()
+        return self
+
+# Convenience function for quick plotting
+def scatter(x, y, colors=None, alpha=0.5, color='blue', width=800, height=600, 
+           dpi=100, backend="hyper_fast", **kwargs):
+    """Quick scatter plot function similar to matplotlib.pyplot.scatter."""
+    plot = FastScatterPlot(width=width, height=height, dpi=dpi, backend=backend)
+    plot.scatter(x, y, colors=colors, alpha=alpha, color=color)
+    
+    # Apply any additional matplotlib-style kwargs
+    if 'title' in kwargs:
+        plot.set_title(kwargs['title'])
+    if 'xlabel' in kwargs:
+        plot.set_xlabel(kwargs['xlabel'])
+    if 'ylabel' in kwargs:
+        plot.set_ylabel(kwargs['ylabel'])
+    if 'grid' in kwargs:
+        plot.grid(kwargs['grid'])
+    
+    return plot 
