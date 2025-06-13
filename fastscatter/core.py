@@ -553,18 +553,18 @@ class FastScatterPlot:
         self.colors = None
         self.alpha = None
         
-    def scatter(self, x, y, colors=None, alpha=0.5, color='blue', base_color=(0,0,255), whiteness=0.9, gamma=None):
+    def scatter(self, x, y, colors=None, alpha=0.5, color='blue', whiteness=0.9, gamma=None, interpolation='none'):
         """Plot scatter points with matplotlib-like interface.
         
         Args:
             x (array): X coordinates
             y (array): Y coordinates
-            colors (array, optional): Color values for each point
+            colors (array, optional): Color values for each point (RGBA backend only)
             alpha (float): Alpha value for points (0-1)
-            color (str): Default color if colors not provided
-            base_color (tuple): Base RGB color for whitening (default blue)
-            whiteness (float): Whitening intensity (0-1)
-            gamma (float or None): Gamma for density scaling (None=log)
+            color (str or tuple): Color for all points (matplotlib string or RGB tuple)
+            whiteness (float): Whitening intensity (0-1, RGBWT backend only)
+            gamma (float or None): Gamma for density scaling (None=log, RGBWT backend only)
+            interpolation (str): Interpolation method for imshow (default 'none').
         """
         self.x = np.asarray(x, dtype=np.float64)
         self.y = np.asarray(y, dtype=np.float64)
@@ -572,17 +572,30 @@ class FastScatterPlot:
         # Convert alpha to uint8 (0-255)
         self.alpha = int(alpha * 255)
         
-        # Handle colors
+        # Parse color to RGBA and RGB tuple
         if colors is None:
-            # Convert matplotlib color string to RGBA
             if isinstance(color, str):
                 from matplotlib.colors import to_rgba
                 r, g, b, a = to_rgba(color)
-                self.colors = np.array([int(r*255), int(g*255), int(b*255), self.alpha], dtype=np.uint8)
+                rgba_color = np.array([int(r*255), int(g*255), int(b*255), self.alpha], dtype=np.uint8)
+                rgb_color = (int(r*255), int(g*255), int(b*255))
+            elif isinstance(color, (tuple, list, np.ndarray)) and len(color) in [3, 4]:
+                rgb_color = tuple(int(c) for c in color[:3])
+                if len(color) == 4:
+                    rgba_color = np.array([color[0], color[1], color[2], color[3]], dtype=np.uint8)
+                else:
+                    rgba_color = np.array([color[0], color[1], color[2], self.alpha], dtype=np.uint8)
             else:
-                self.colors = np.array([0, 0, 255, self.alpha], dtype=np.uint8)  # Default blue
+                rgb_color = (0, 0, 255)
+                rgba_color = np.array([0, 0, 255, self.alpha], dtype=np.uint8)
+            self.colors = rgba_color
         else:
             self.colors = np.asarray(colors, dtype=np.uint8)
+            # For per-point colors, use the first color as base for whitening
+            if self.colors.ndim == 2 and self.colors.shape[1] >= 3:
+                rgb_color = tuple(int(self.colors[0, i]) for i in range(3))
+            else:
+                rgb_color = (0, 0, 255)
         
         # Clear previous output
         self.output.fill(0)
@@ -599,8 +612,8 @@ class FastScatterPlot:
                 np.min(self.y), np.max(self.y),
                 self.width, self.height
             )
-            # Apply whitening step
-            rgbwt_buffer = scale_toward_white(rgbwt_buffer, base_color=base_color, whiteness=whiteness, gamma=gamma)
+            # Apply whitening step using rgb_color
+            rgbwt_buffer = scale_toward_white(rgbwt_buffer, base_color=rgb_color, whiteness=whiteness, gamma=gamma)
             rgbwt_to_rgba_c(rgbwt_buffer, self.output)
         elif self.backend == "hyper_fast_RGBA":
             # Use original RGBA blending
@@ -638,7 +651,13 @@ class FastScatterPlot:
         # Set extent to true data coordinates
         x_min, x_max = np.min(self.x), np.max(self.x)
         y_min, y_max = np.min(self.y), np.max(self.y)
-        self.ax.imshow(self.output, aspect='auto', origin='upper', extent=(x_min, x_max, y_min, y_max))
+        self.ax.imshow(
+            self.output,
+            aspect='auto',
+            origin='upper',
+            extent=(x_min, x_max, y_min, y_max),
+            interpolation=interpolation  # User-controlled interpolation
+        )
         self.ax.set_xlim(x_min, x_max)
         self.ax.set_ylim(y_min, y_max)
         self.ax.axis('on')  # Show axes by default
