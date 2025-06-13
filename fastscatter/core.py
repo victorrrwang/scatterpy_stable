@@ -553,7 +553,7 @@ class FastScatterPlot:
         self.colors = None
         self.alpha = None
         
-    def scatter(self, x, y, colors=None, alpha=0.5, color='blue'):
+    def scatter(self, x, y, colors=None, alpha=0.5, color='blue', base_color=(0,0,255), whiteness=0.9, gamma=None):
         """Plot scatter points with matplotlib-like interface.
         
         Args:
@@ -562,6 +562,9 @@ class FastScatterPlot:
             colors (array, optional): Color values for each point
             alpha (float): Alpha value for points (0-1)
             color (str): Default color if colors not provided
+            base_color (tuple): Base RGB color for whitening (default blue)
+            whiteness (float): Whitening intensity (0-1)
+            gamma (float or None): Gamma for density scaling (None=log)
         """
         self.x = np.asarray(x, dtype=np.float64)
         self.y = np.asarray(y, dtype=np.float64)
@@ -585,7 +588,22 @@ class FastScatterPlot:
         self.output.fill(0)
         
         # Render using selected backend
-        if self.backend == "hyper_fast":
+        if self.backend in ["hyper_fast", "hyper_fast_RGBWT"]:
+            # Use RGBWT blending for hyper_fast_RGBWT and hyper_fast (default)
+            rgbwt_buffer = np.zeros((self.height, self.width, 5), dtype=np.float32)
+            scatter_points_rgbwt_c(
+                np.column_stack((self.x, self.y)),
+                self.colors,
+                rgbwt_buffer,
+                np.min(self.x), np.max(self.x),
+                np.min(self.y), np.max(self.y),
+                self.width, self.height
+            )
+            # Apply whitening step
+            rgbwt_buffer = scale_toward_white(rgbwt_buffer, base_color=base_color, whiteness=whiteness, gamma=gamma)
+            rgbwt_to_rgba_c(rgbwt_buffer, self.output)
+        elif self.backend == "hyper_fast_RGBA":
+            # Use original RGBA blending
             scatter_points_direct_rgba_c(
                 np.column_stack((self.x, self.y)),
                 self.colors,
@@ -682,3 +700,33 @@ def scatter(x, y, colors=None, alpha=0.5, color='blue', width=800, height=600,
         plot.grid(kwargs['grid'])
     
     return plot 
+
+def scale_toward_white(rgbwt, base_color=(0, 0, 255), whiteness=0.9, gamma=None):
+    """
+    Scale RGB values in an RGBWT buffer toward white based on density (weight channel).
+    Args:
+        rgbwt: np.ndarray, shape (height, width, 5)
+        base_color: tuple/list of 3 ints (0-255), the base RGB color
+        whiteness: float, intensity of whitening (0-1)
+        gamma: float or None, if None use log scaling, else use gamma correction
+    Returns:
+        np.ndarray, same shape as rgbwt, with RGB channels whitened
+    """
+    rgbwt = rgbwt.copy()
+    white = np.array([255, 255, 255])
+    whitened = np.round(base_color + whiteness * (white - base_color))
+    white_color = np.clip(whitened, 0, 255)
+    weight = rgbwt[:, :, 3]
+    max_weight = np.max(weight)
+    if max_weight == 0:
+        density = np.zeros_like(weight)
+    elif gamma is None:
+        density = np.log1p(weight) / np.log1p(max_weight)
+    else:
+        density = (weight / max_weight) ** gamma
+    for i in range(3):
+        rgbwt[:, :, i] = np.clip(
+            base_color[i] + density * (white_color[i] - base_color[i]), 0, 255
+        )
+    rgbwt[:, :, 3] = 255  # Set weight channel to max for display
+    return rgbwt 
