@@ -693,7 +693,7 @@ class FastScatterPlot:
         plt.show()
         return self
 
-    def scatter_multi(self, x, y, labels, color_map=None, alpha=0.6, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False):
+    def scatter_multi(self, x, y, labels, color_map=None, alpha=0.6, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False, whiteness=0.9, gamma=None):
         """
         Plot multiple populations using a label array and blend them.
         Args:
@@ -706,6 +706,8 @@ class FastScatterPlot:
             interpolation (str): Interpolation for imshow
             x_min, x_max, y_min, y_max (float): Data bounds (optional)
             return_raster (bool): If True, return the raster only
+            whiteness (float): Whitening intensity (0-1, RGBWT backend only)
+            gamma (float or None): Gamma for density scaling (None=log, RGBWT backend only)
         Returns:
             self (default) or np.ndarray (if return_raster=True)
         """
@@ -717,44 +719,84 @@ class FastScatterPlot:
         n_pops = len(unique_labels)
         # Color map: dict or array
         if color_map is None:
-            # Default: use matplotlib tab10
             import matplotlib.pyplot as plt
             cmap = plt.get_cmap('tab10')
             color_map = {lab: tuple((np.array(cmap(i % 10)[:3]) * 1.0)) for i, lab in enumerate(unique_labels)}
         elif isinstance(color_map, dict):
             color_map = {k: tuple(np.array(v)[:3]) for k, v in color_map.items()}
         elif isinstance(color_map, np.ndarray):
-            # Assume shape (n_labels, 3) or (n_labels, 4)
             color_map = {lab: tuple(color_map[i][:3]) for i, lab in enumerate(unique_labels)}
         # Bounds
         x_min = np.min(x) if x_min is None else x_min
         x_max = np.max(x) if x_max is None else x_max
         y_min = np.min(y) if y_min is None else y_min
         y_max = np.max(y) if y_max is None else y_max
-        # Rasterize each population
         H, W = self.height, self.width
         layers = np.zeros((n_pops, H, W, 4), dtype=np.float32)
         for i, lab in enumerate(unique_labels):
             mask = (labels == lab)
             x_pop = x[mask]
             y_pop = y[mask]
-            # Map points to raster grid
-            x_idx = ((x_pop - x_min) / (x_max - x_min) * (W - 1)).astype(int)
-            y_idx = ((y_pop - y_min) / (y_max - y_min) * (H - 1)).astype(int)
             color = np.array(color_map[lab], dtype=np.float32)
-            for xj, yj in zip(x_idx, y_idx):
-                layers[i, yj, xj, :3] = color
-                layers[i, yj, xj, 3] = alpha
+            # Rasterize using the selected backend
+            if self.backend in ["hyper_fast", "hyper_fast_RGBWT"]:
+                rgbwt_buffer = np.zeros((H, W, 5), dtype=np.float32)
+                # Use alpha for this population
+                rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), int(alpha*255)], dtype=np.uint8)
+                scatter_points_rgbwt_c(
+                    np.column_stack((x_pop, y_pop)),
+                    rgba_color,
+                    rgbwt_buffer,
+                    x_min, x_max, y_min, y_max,
+                    W, H
+                )
+                rgbwt_buffer = scale_toward_white(rgbwt_buffer, base_color=(int(color[0]*255), int(color[1]*255), int(color[2]*255)), whiteness=whiteness, gamma=gamma)
+                rgba_layer = np.zeros((H, W, 4), dtype=np.uint8)
+                rgbwt_to_rgba_c(rgbwt_buffer, rgba_layer)
+                layers[i] = rgba_layer.astype(np.float32) / 255.0
+            elif self.backend == "hyper_fast_RGBA":
+                rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), int(alpha*255)], dtype=np.uint8)
+                rgba_layer = np.zeros((H, W, 4), dtype=np.uint8)
+                scatter_points_direct_rgba_c(
+                    np.column_stack((x_pop, y_pop)),
+                    rgba_color,
+                    rgba_layer,
+                    x_min, x_max, y_min, y_max,
+                    W, H
+                )
+                layers[i] = rgba_layer.astype(np.float32) / 255.0
+            elif self.backend == "ultra_optimized":
+                rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), int(alpha*255)], dtype=np.uint8)
+                rgba_layer = np.zeros((H, W, 4), dtype=np.uint8)
+                scatter_points_numpy_optimized_c(
+                    np.column_stack((x_pop, y_pop)),
+                    rgba_color,
+                    rgba_layer,
+                    x_min, x_max, y_min, y_max,
+                    W, H
+                )
+                layers[i] = rgba_layer.astype(np.float32) / 255.0
+            elif self.backend == "zero_copy":
+                rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), int(alpha*255)], dtype=np.uint8)
+                rgba_layer = np.zeros((H, W, 4), dtype=np.uint8)
+                scatter_points_preallocated_c(
+                    np.column_stack((x_pop, y_pop)),
+                    rgba_color,
+                    x_min, x_max, y_min, y_max,
+                    W, H,
+                    rgba_layer
+                )
+                layers[i] = rgba_layer.astype(np.float32) / 255.0
+            else:
+                raise ValueError(f"Unknown backend: {self.backend}")
         # Blend
         if blend:
             blended = blend_rgba_float3(layers, alpha=alpha)
         else:
-            # Just sum (no blending)
             blended = np.sum(layers, axis=0)
             blended[..., 3] = np.clip(blended[..., 3], 0, 1)
         if return_raster:
             return blended
-        # Display
         if self.fig is None or self.ax is None:
             self.fig = plt.figure(figsize=self.figsize, dpi=self.dpi)
             self.ax = self.fig.add_subplot(111)
