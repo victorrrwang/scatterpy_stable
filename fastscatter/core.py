@@ -617,10 +617,13 @@ class FastScatterPlot:
         
         # Update matplotlib figure
         self.ax.clear()
-        self.ax.imshow(self.output, aspect='auto')  # Use aspect='auto' to fill the figure
-        self.ax.set_xlim(0, self.width)
-        self.ax.set_ylim(self.height, 0)  # Flip y-axis to match image coordinates
-        self.ax.axis('off')  # Hide axes by default
+        # Set extent to true data coordinates
+        x_min, x_max = np.min(self.x), np.max(self.x)
+        y_min, y_max = np.min(self.y), np.max(self.y)
+        self.ax.imshow(self.output, aspect='auto', origin='upper', extent=(x_min, x_max, y_min, y_max))
+        self.ax.set_xlim(x_min, x_max)
+        self.ax.set_ylim(y_min, y_max)
+        self.ax.axis('on')  # Show axes by default
         
         return self
     
