@@ -548,7 +548,7 @@ class FastScatterPlot:
         self.colors = None
         self.alpha = None
     
-    def scatter(self, x, y, colors=None, alpha=0.5, color='blue', whiteness=0.9, gamma=None, interpolation='none'):
+    def scatter(self, x, y, colors=None, alpha=0.5, color='blue', whiteness=0.9, gamma=None, interpolation='none', x_min=-0.5, x_max=4.5, y_min=-0.5, y_max=4.5):
         """Plot scatter points with matplotlib-like interface.
         
         Args:
@@ -560,6 +560,7 @@ class FastScatterPlot:
             whiteness (float): Whitening intensity (0-1, RGBWT backend only)
             gamma (float or None): Gamma for density scaling (None=log, RGBWT backend only)
             interpolation (str): Interpolation method for imshow (default 'none').
+            x_min, x_max, y_min, y_max (float): Data bounds for binning (default -0.5, 4.5)
         """
         self.x = np.asarray(x, dtype=np.float64)
         self.y = np.asarray(y, dtype=np.float64)
@@ -588,14 +589,18 @@ class FastScatterPlot:
             else:
                 rgb_color = (0, 0, 255)
         self.output.fill(0)
+        # Use provided min/max or compute from data if None
+        x_min = np.min(self.x) if x_min is None else x_min
+        x_max = np.max(self.x) if x_max is None else x_max
+        y_min = np.min(self.y) if y_min is None else y_min
+        y_max = np.max(self.y) if y_max is None else y_max
         if self.backend in ["hyper_fast", "hyper_fast_RGBWT"]:
             rgbwt_buffer = np.zeros((self.height, self.width, 5), dtype=np.float32)
             scatter_points_rgbwt_c(
                 np.column_stack((self.x, self.y)),
                 self.colors,
                 rgbwt_buffer,
-                np.min(self.x), np.max(self.x),
-                np.min(self.y), np.max(self.y),
+                x_min, x_max, y_min, y_max,
                 self.width, self.height
             )
             rgbwt_buffer = scale_toward_white(rgbwt_buffer, base_color=rgb_color, whiteness=whiteness, gamma=gamma)
@@ -605,8 +610,7 @@ class FastScatterPlot:
                 np.column_stack((self.x, self.y)),
                 self.colors,
                 self.output,
-                np.min(self.x), np.max(self.x),
-                np.min(self.y), np.max(self.y),
+                x_min, x_max, y_min, y_max,
                 self.width, self.height
             )
         elif self.backend == "ultra_optimized":
@@ -614,28 +618,23 @@ class FastScatterPlot:
                 np.column_stack((self.x, self.y)),
                 self.colors,
                 self.output,
-                np.min(self.x), np.max(self.x),
-                np.min(self.y), np.max(self.y),
+                x_min, x_max, y_min, y_max,
                 self.width, self.height
             )
         elif self.backend == "zero_copy":
             scatter_points_preallocated_c(
                 np.column_stack((self.x, self.y)),
                 self.colors,
-                np.min(self.x), np.max(self.x),
-                np.min(self.y), np.max(self.y),
+                x_min, x_max, y_min, y_max,
                 self.width, self.height,
                 self.output
             )
         else:
             raise ValueError(f"Unknown backend: {self.backend}")
-        # Create figure and axis if not already created
         if self.fig is None or self.ax is None:
             self.fig = plt.figure(figsize=self.figsize, dpi=self.dpi)
             self.ax = self.fig.add_subplot(111)
         self.ax.clear()
-        x_min, x_max = np.min(self.x), np.max(self.x)
-        y_min, y_max = np.min(self.y), np.max(self.y)
         self.ax.imshow(
             self.output,
             aspect='auto',
