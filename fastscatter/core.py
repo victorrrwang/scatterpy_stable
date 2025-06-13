@@ -525,12 +525,13 @@ class FastScatterBuffer:
 class FastScatterPlot:
     """High-performance scatter plotting class with matplotlib-like interface."""
     
-    def __init__(self, width=800, height=600, dpi=100, backend="hyper_fast"):
+    def __init__(self, width=128, height=128, figsize=(8, 8), dpi=100, backend="hyper_fast"):
         """Initialize FastScatterPlot with matplotlib-like interface.
         
         Args:
-            width (int): Plot width in pixels
-            height (int): Plot height in pixels
+            width (int): Data binning resolution in x direction (like scattermore's out_size[1])
+            height (int): Data binning resolution in y direction (like scattermore's out_size[2])
+            figsize (tuple): Figure size in inches (width, height)
             dpi (int): Dots per inch for matplotlib figure
             backend (str): Rendering backend to use
         """
@@ -540,7 +541,7 @@ class FastScatterPlot:
         self.backend = backend
         
         # Create matplotlib figure and axis
-        self.fig = plt.figure(figsize=(width/dpi, height/dpi), dpi=dpi)
+        self.fig = plt.figure(figsize=figsize, dpi=dpi)
         self.ax = self.fig.add_subplot(111)
         
         # Initialize output buffer
@@ -616,7 +617,7 @@ class FastScatterPlot:
         
         # Update matplotlib figure
         self.ax.clear()
-        self.ax.imshow(self.output)
+        self.ax.imshow(self.output, aspect='auto')  # Use aspect='auto' to fill the figure
         self.ax.set_xlim(0, self.width)
         self.ax.set_ylim(self.height, 0)  # Flip y-axis to match image coordinates
         self.ax.axis('off')  # Hide axes by default
