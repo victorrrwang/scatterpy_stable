@@ -539,20 +539,15 @@ class FastScatterPlot:
         self.height = height
         self.dpi = dpi
         self.backend = backend
-        
-        # Create matplotlib figure and axis
-        self.fig = plt.figure(figsize=figsize, dpi=dpi)
-        self.ax = self.fig.add_subplot(111)
-        
-        # Initialize output buffer
+        self.figsize = figsize
+        self.fig = None
+        self.ax = None
         self.output = np.zeros((height, width, 4), dtype=np.uint8)
-        
-        # Store plot data
         self.x = None
         self.y = None
         self.colors = None
         self.alpha = None
-        
+    
     def scatter(self, x, y, colors=None, alpha=0.5, color='blue', whiteness=0.9, gamma=None, interpolation='none'):
         """Plot scatter points with matplotlib-like interface.
         
@@ -568,10 +563,7 @@ class FastScatterPlot:
         """
         self.x = np.asarray(x, dtype=np.float64)
         self.y = np.asarray(y, dtype=np.float64)
-        
-        # Convert alpha to uint8 (0-255)
         self.alpha = int(alpha * 255)
-        
         # Parse color to RGBA and RGB tuple
         if colors is None:
             if isinstance(color, str):
@@ -591,18 +583,12 @@ class FastScatterPlot:
             self.colors = rgba_color
         else:
             self.colors = np.asarray(colors, dtype=np.uint8)
-            # For per-point colors, use the first color as base for whitening
             if self.colors.ndim == 2 and self.colors.shape[1] >= 3:
                 rgb_color = tuple(int(self.colors[0, i]) for i in range(3))
             else:
                 rgb_color = (0, 0, 255)
-        
-        # Clear previous output
         self.output.fill(0)
-        
-        # Render using selected backend
         if self.backend in ["hyper_fast", "hyper_fast_RGBWT"]:
-            # Use RGBWT blending for hyper_fast_RGBWT and hyper_fast (default)
             rgbwt_buffer = np.zeros((self.height, self.width, 5), dtype=np.float32)
             scatter_points_rgbwt_c(
                 np.column_stack((self.x, self.y)),
@@ -612,11 +598,9 @@ class FastScatterPlot:
                 np.min(self.y), np.max(self.y),
                 self.width, self.height
             )
-            # Apply whitening step using rgb_color
             rgbwt_buffer = scale_toward_white(rgbwt_buffer, base_color=rgb_color, whiteness=whiteness, gamma=gamma)
             rgbwt_to_rgba_c(rgbwt_buffer, self.output)
         elif self.backend == "hyper_fast_RGBA":
-            # Use original RGBA blending
             scatter_points_direct_rgba_c(
                 np.column_stack((self.x, self.y)),
                 self.colors,
@@ -645,10 +629,11 @@ class FastScatterPlot:
             )
         else:
             raise ValueError(f"Unknown backend: {self.backend}")
-        
-        # Update matplotlib figure
+        # Create figure and axis if not already created
+        if self.fig is None or self.ax is None:
+            self.fig = plt.figure(figsize=self.figsize, dpi=self.dpi)
+            self.ax = self.fig.add_subplot(111)
         self.ax.clear()
-        # Set extent to true data coordinates
         x_min, x_max = np.min(self.x), np.max(self.x)
         y_min, y_max = np.min(self.y), np.max(self.y)
         self.ax.imshow(
@@ -656,12 +641,11 @@ class FastScatterPlot:
             aspect='auto',
             origin='upper',
             extent=(x_min, x_max, y_min, y_max),
-            interpolation=interpolation  # User-controlled interpolation
+            interpolation=interpolation
         )
         self.ax.set_xlim(x_min, x_max)
         self.ax.set_ylim(y_min, y_max)
-        self.ax.axis('on')  # Show axes by default
-        
+        self.ax.axis('on')
         return self
     
     def set_title(self, title, **kwargs):
