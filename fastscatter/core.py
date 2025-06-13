@@ -16,6 +16,11 @@ from ._scatter_core import (
     scatter_points_numpy_optimized_c,
     scatter_points_preallocated_c
 )
+try:
+    from numba import njit
+    _HAS_NUMBA = True
+except ImportError:
+    _HAS_NUMBA = False
 
 
 def scatter_points_rgba(xy, rgba, x_min, x_max, y_min, y_max, width, height):
@@ -548,14 +553,13 @@ class FastScatterPlot:
         self.colors = None
         self.alpha = None
     
-    def scatter(self, x, y, colors=None, alpha=0.5, color='blue', whiteness=0.9, gamma=None, interpolation='none', x_min=-0.5, x_max=4.5, y_min=-0.5, y_max=4.5, return_raster=False):
-        """Plot scatter points with matplotlib-like interface or return raster only.
-        
+    def scatter(self, x, y, colors=None, color='blue', interpolation='none', x_min=-0.5, x_max=4.5, y_min=-0.5, y_max=4.5, whiteness=0.9, gamma=None, return_raster=False):
+        """
+        Plot scatter points with matplotlib-like interface or return raster only.
         Args:
             x (array): X coordinates
             y (array): Y coordinates
             colors (array, optional): Color values for each point (RGBA backend only)
-            alpha (float): Alpha value for points (0-1)
             color (str or tuple): Color for all points (matplotlib string or RGB tuple)
             whiteness (float): Whitening intensity (0-1, RGBWT backend only)
             gamma (float or None): Gamma for density scaling (None=log, RGBWT backend only)
@@ -567,7 +571,7 @@ class FastScatterPlot:
         """
         self.x = np.asarray(x, dtype=np.float64)
         self.y = np.asarray(y, dtype=np.float64)
-        self.alpha = int(alpha * 255)
+        self.alpha = int(1 * 255)
         # Parse color to RGBA and RGB tuple
         if colors is None:
             if isinstance(color, str):
@@ -689,6 +693,84 @@ class FastScatterPlot:
         plt.show()
         return self
 
+    def scatter_multi(self, x, y, labels, color_map=None, alpha=0.6, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False):
+        """
+        Plot multiple populations using a label array and blend them.
+        Args:
+            x (array): X coordinates (1D)
+            y (array): Y coordinates (1D)
+            labels (array): Integer label for each point (1D, same length as x/y)
+            color_map (dict or array): Mapping from label to RGB tuple or array of shape (n_labels, 3) or (n_labels, 4)
+            alpha (float): Alpha value for all populations (0-1)
+            blend (bool): Whether to blend populations (default True)
+            interpolation (str): Interpolation for imshow
+            x_min, x_max, y_min, y_max (float): Data bounds (optional)
+            return_raster (bool): If True, return the raster only
+        Returns:
+            self (default) or np.ndarray (if return_raster=True)
+        """
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        labels = np.asarray(labels)
+        assert x.shape == y.shape == labels.shape, "x, y, and labels must have the same shape"
+        unique_labels = np.unique(labels)
+        n_pops = len(unique_labels)
+        # Color map: dict or array
+        if color_map is None:
+            # Default: use matplotlib tab10
+            import matplotlib.pyplot as plt
+            cmap = plt.get_cmap('tab10')
+            color_map = {lab: tuple((np.array(cmap(i % 10)[:3]) * 1.0)) for i, lab in enumerate(unique_labels)}
+        elif isinstance(color_map, dict):
+            color_map = {k: tuple(np.array(v)[:3]) for k, v in color_map.items()}
+        elif isinstance(color_map, np.ndarray):
+            # Assume shape (n_labels, 3) or (n_labels, 4)
+            color_map = {lab: tuple(color_map[i][:3]) for i, lab in enumerate(unique_labels)}
+        # Bounds
+        x_min = np.min(x) if x_min is None else x_min
+        x_max = np.max(x) if x_max is None else x_max
+        y_min = np.min(y) if y_min is None else y_min
+        y_max = np.max(y) if y_max is None else y_max
+        # Rasterize each population
+        H, W = self.height, self.width
+        layers = np.zeros((n_pops, H, W, 4), dtype=np.float32)
+        for i, lab in enumerate(unique_labels):
+            mask = (labels == lab)
+            x_pop = x[mask]
+            y_pop = y[mask]
+            # Map points to raster grid
+            x_idx = ((x_pop - x_min) / (x_max - x_min) * (W - 1)).astype(int)
+            y_idx = ((y_pop - y_min) / (y_max - y_min) * (H - 1)).astype(int)
+            color = np.array(color_map[lab], dtype=np.float32)
+            for xj, yj in zip(x_idx, y_idx):
+                layers[i, yj, xj, :3] = color
+                layers[i, yj, xj, 3] = alpha
+        # Blend
+        if blend:
+            blended = blend_rgba_float3(layers, alpha=alpha)
+        else:
+            # Just sum (no blending)
+            blended = np.sum(layers, axis=0)
+            blended[..., 3] = np.clip(blended[..., 3], 0, 1)
+        if return_raster:
+            return blended
+        # Display
+        if self.fig is None or self.ax is None:
+            self.fig = plt.figure(figsize=self.figsize, dpi=self.dpi)
+            self.ax = self.fig.add_subplot(111)
+        self.ax.clear()
+        self.ax.imshow(
+            blended,
+            aspect='auto',
+            origin='upper',
+            extent=(x_min, x_max, y_min, y_max),
+            interpolation=interpolation
+        )
+        self.ax.set_xlim(x_min, x_max)
+        self.ax.set_ylim(y_min, y_max)
+        self.ax.axis('on')
+        return self
+
 # Convenience function for quick plotting
 def scatter(x, y, colors=None, alpha=0.5, color='blue', width=800, height=600, 
            dpi=100, backend="hyper_fast", **kwargs):
@@ -737,3 +819,55 @@ def scale_toward_white(rgbwt, base_color=(0, 0, 255), whiteness=0.9, gamma=None)
         )
     rgbwt[:, :, 3] = 255  # Set weight channel to max for display
     return rgbwt 
+
+def blend_rgba_float3(layers, alpha=0.6):
+    """
+    Blend a list of RGBA float images (shape: (n_pops, H, W, 4)).
+    For overlapping pixels, decrease transparency (increase alpha).
+    Args:
+        layers: np.ndarray, shape (n_pops, H, W, 4), float32, values in [0, 1]
+        alpha: float, blending factor for overlapping populations
+    Returns:
+        out: np.ndarray, shape (H, W, 4), float32, values in [0, 1]
+    """
+    n_pops, H, W, _ = layers.shape
+    out = np.zeros((H, W, 4), dtype=np.float32)
+    alpha_acc = np.zeros((H, W), dtype=np.float32)
+    color_acc = np.zeros((H, W, 3), dtype=np.float32)
+    for i in range(n_pops):
+        layer = layers[i]
+        a = layer[..., 3]
+        mask = a > 0
+        for c in range(3):
+            color_acc[..., c][mask] += layer[..., c][mask] * a[mask]
+        alpha_acc[mask] += a[mask] * alpha
+    nonzero = alpha_acc > 0
+    for c in range(3):
+        out[..., c][nonzero] = color_acc[..., c][nonzero] / (alpha_acc[nonzero] + 1e-8)
+    out[..., 3] = np.clip(alpha_acc, 0, 1)
+    return out
+
+if _HAS_NUMBA:
+    @njit
+    def blend_rgba_float3_numba(layers, alpha=0.6):
+        n_pops, H, W, _ = layers.shape
+        out = np.zeros((H, W, 4), dtype=np.float32)
+        alpha_acc = np.zeros((H, W), dtype=np.float32)
+        color_acc = np.zeros((H, W, 3), dtype=np.float32)
+        for i in range(n_pops):
+            for y in range(H):
+                for x in range(W):
+                    a = layers[i, y, x, 3]
+                    if a > 0:
+                        for c in range(3):
+                            color_acc[y, x, c] += layers[i, y, x, c] * a
+                        alpha_acc[y, x] += a * alpha
+        for y in range(H):
+            for x in range(W):
+                if alpha_acc[y, x] > 0:
+                    for c in range(3):
+                        out[y, x, c] = color_acc[y, x, c] / (alpha_acc[y, x] + 1e-8)
+                out[y, x, 3] = min(alpha_acc[y, x], 1.0)
+        return out
+else:
+    blend_rgba_float3_numba = None 

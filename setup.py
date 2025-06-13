@@ -18,7 +18,7 @@ setup(
     packages=['fastscatter'],
     ext_modules=[scatter_ext],
     install_requires=[
-        'numpy>=1.20.0',
+        'numpy>=1.20.0, <2',
         'matplotlib>=3.5.0',
         'pillow>=8.0.0'
     ],
