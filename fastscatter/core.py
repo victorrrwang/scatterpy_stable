@@ -1,5 +1,5 @@
 """
-Core functions for high-performance scatter plotting.
+Core functions for FastScatter - high-performance scatter plotting.
 
 This module provides the Python interface to the C extension functions
 for fast scatter plotting and image processing operations.
@@ -9,96 +9,165 @@ import numpy as np
 from . import _scatter_core
 
 
-def scatter_points_rgba(xy, rgba, x_lim, y_lim, width=1024, height=1024):
+def scatter_points_rgba(xy, rgba, x_min, x_max, y_min, y_max, width, height):
     """
-    Render scatter points to an RGBA bitmap using optimized C code.
+    Ultra-fast scatter plotting using optimized RGBA rendering.
     
     Parameters:
     -----------
-    xy : numpy.ndarray
-        2D array of shape (n_points, 2) containing x, y coordinates
-    rgba : numpy.ndarray
-        Either a 1D array of shape (4,) for single color, or 2D array of 
-        shape (n_points, 4) for individual point colors. Values should be 0-255.
-    x_lim : tuple
-        (x_min, x_max) limits for the x-axis
-    y_lim : tuple  
-        (y_min, y_max) limits for the y-axis
-    width : int
-        Width of output bitmap in pixels
-    height : int
-        Height of output bitmap in pixels
+    xy : ndarray, shape (n_points, 2)
+        Point coordinates as [x, y] pairs
+    rgba : ndarray, shape (4,) or (n_points, 4)
+        Color values as RGBA (0-255). Single color or per-point colors.
+    x_min, x_max, y_min, y_max : float
+        Data bounds for coordinate transformation
+    width, height : int
+        Output image dimensions in pixels
         
     Returns:
     --------
-    numpy.ndarray
-        RGBA bitmap of shape (height, width, 4) with dtype uint8
+    ndarray, shape (height, width, 4), dtype=uint8
+        RGBA image array
     """
-    # Validate inputs
-    xy = np.ascontiguousarray(xy, dtype=np.float64)
-    if xy.ndim != 2 or xy.shape[1] != 2:
-        raise ValueError("xy must be a 2D array with shape (n_points, 2)")
-    
-    rgba = np.ascontiguousarray(rgba, dtype=np.uint8)
-    if rgba.ndim == 1:
-        if rgba.shape[0] != 4:
-            raise ValueError("Single color rgba must have 4 elements")
-        rgba = rgba.reshape(1, 4)
-    elif rgba.ndim == 2:
-        if rgba.shape[1] != 4:
-            raise ValueError("Multi-color rgba must have shape (n_points, 4)")
-        if rgba.shape[0] != xy.shape[0]:
-            raise ValueError("Number of colors must match number of points")
-    else:
-        raise ValueError("rgba must be 1D or 2D array")
-    
     # Create output array
     output = np.zeros((height, width, 4), dtype=np.uint8)
     
-    # Call C function
-    _scatter_core.scatter_points_rgba_c(
-        xy, rgba, output,
-        float(x_lim[0]), float(x_lim[1]),
-        float(y_lim[0]), float(y_lim[1]),
-        width, height
+    # Call ultra-fast C function
+    _scatter_core.scatter_points_ultra_fast_c(
+        xy, rgba, output, x_min, x_max, y_min, y_max, width, height
     )
     
     return output
 
 
-def apply_gaussian_kernel(image, sigma=1.0, radius=None):
+def scatter_points_rgbwt(xy, rgba, x_min, x_max, y_min, y_max, width, height):
     """
-    Apply a Gaussian blur kernel to an RGBA image using optimized C code.
+    Ultra-fast RGBWT scatter plotting for order-independent blending.
+    
+    RGBWT format uses:
+    - R, G, B: Premultiplied color channels
+    - W: Weight (total alpha accumulated)
+    - T: Transparency (1 - alpha, multiplied for each point)
+    
+    This format allows order-independent blending where RGBW values are added
+    and T values are multiplied.
     
     Parameters:
     -----------
-    image : numpy.ndarray
-        RGBA image of shape (height, width, 4) with dtype uint8
-    sigma : float
-        Standard deviation of the Gaussian kernel
-    radius : int, optional
-        Radius of the kernel. If None, calculated as ceil(3*sigma)
+    xy : ndarray, shape (n_points, 2)
+        Point coordinates as [x, y] pairs
+    rgba : ndarray, shape (4,) or (n_points, 4)
+        Color values as RGBA (0-255). Single color or per-point colors.
+    x_min, x_max, y_min, y_max : float
+        Data bounds for coordinate transformation
+    width, height : int
+        Output image dimensions in pixels
         
     Returns:
     --------
-    numpy.ndarray
-        Blurred RGBA image of same shape and dtype as input
+    ndarray, shape (height, width, 5), dtype=float32
+        RGBWT image array
     """
-    # Validate input
-    image = np.ascontiguousarray(image, dtype=np.uint8)
-    if image.ndim != 3 or image.shape[2] != 4:
-        raise ValueError("Image must be RGBA with shape (height, width, 4)")
+    # Create RGBWT output array
+    output = np.zeros((height, width, 5), dtype=np.float32)
     
-    # Calculate radius if not provided
-    if radius is None:
-        radius = int(np.ceil(3 * sigma))
+    # Call optimized C function
+    _scatter_core.scatter_points_rgbwt_c(
+        xy, rgba, output, x_min, x_max, y_min, y_max, width, height
+    )
     
+    return output
+
+
+def rgbwt_to_rgba(rgbwt):
+    """
+    Convert RGBWT format back to RGBA with ultra-fast processing.
+    
+    Conversion formula:
+    - A = 1 - T (alpha from transparency)
+    - R, G, B = (R, G, B) / W * 255 (divide premultiplied values by weight)
+    
+    Parameters:
+    -----------
+    rgbwt : ndarray, shape (height, width, 5), dtype=float32
+        RGBWT image array
+        
+    Returns:
+    --------
+    ndarray, shape (height, width, 4), dtype=uint8
+        RGBA image array
+    """
+    height, width = rgbwt.shape[:2]
+    rgba = np.zeros((height, width, 4), dtype=np.uint8)
+    
+    # Call ultra-fast C conversion
+    _scatter_core.rgbwt_to_rgba_c(rgbwt, rgba)
+    
+    return rgba
+
+
+def scatter_points_fast(xy, rgba, x_min, x_max, y_min, y_max, width, height):
+    """
+    Hyper-optimized scatter plotting combining RGBWT rendering and RGBA conversion.
+    
+    This is the fastest scatter plotting function, optimized for maximum performance
+    with 10+ million points. Uses aggressive optimizations including:
+    - Loop unrolling
+    - Batch processing for cache efficiency
+    - Direct pointer arithmetic
+    - Stack allocation for small images
+    - Minimal function call overhead
+    
+    Parameters:
+    -----------
+    xy : ndarray, shape (n_points, 2)
+        Point coordinates as [x, y] pairs
+    rgba : ndarray, shape (4,) or (n_points, 4)
+        Color values as RGBA (0-255). Single color or per-point colors.
+    x_min, x_max, y_min, y_max : float
+        Data bounds for coordinate transformation
+    width, height : int
+        Output image dimensions in pixels
+        
+    Returns:
+    --------
+    ndarray, shape (height, width, 4), dtype=uint8
+        RGBA image array
+    """
     # Create output array
+    output = np.zeros((height, width, 4), dtype=np.uint8)
+    
+    # Call hyper-optimized C function that combines RGBWT + RGBA conversion
+    _scatter_core.scatter_points_ultra_fast_c(
+        xy, rgba, output, x_min, x_max, y_min, y_max, width, height
+    )
+    
+    return output
+
+
+def apply_gaussian_kernel(image, sigma, radius):
+    """
+    Apply Gaussian blur kernel to image (kept for compatibility).
+    
+    Note: Not recommended with RGBWT approach as it breaks the order-independent
+    blending properties. Use for legacy compatibility only.
+    
+    Parameters:
+    -----------
+    image : ndarray, shape (height, width, 4), dtype=uint8
+        Input RGBA image
+    sigma : float
+        Gaussian kernel standard deviation
+    radius : int
+        Kernel radius in pixels
+        
+    Returns:
+    --------
+    ndarray, shape (height, width, 4), dtype=uint8
+        Blurred RGBA image
+    """
     output = np.zeros_like(image)
-    
-    # Call C function
-    _scatter_core.apply_gaussian_kernel_c(image, output, float(sigma), int(radius))
-    
+    _scatter_core.apply_gaussian_kernel_c(image, output, sigma, radius)
     return output
 
 

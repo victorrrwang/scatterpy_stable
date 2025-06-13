@@ -1,65 +1,73 @@
 """
-High-level scatter plotting interface.
-
-This module provides the FastScatterPlot class which offers a matplotlib-like
-interface for creating high-performance scatter plots.
+High-level FastScatter plotting interface optimized for maximum performance.
 """
 
 import numpy as np
 import matplotlib.pyplot as plt
-from PIL import Image
-from .core import scatter_points_rgba, apply_gaussian_kernel, create_color_array
+from matplotlib.colors import to_rgba
+from .core import scatter_points_fast, scatter_points_rgbwt, rgbwt_to_rgba
 
 
 class FastScatterPlot:
     """
-    High-performance scatter plot renderer.
+    Ultra-fast scatter plot renderer using RGBWT optimization.
     
-    This class provides a fast alternative to matplotlib's scatter plot
-    for large datasets by using C extensions and bitmap rendering.
+    This class provides a high-level interface for creating scatter plots
+    with exceptional performance, capable of rendering millions of points
+    in milliseconds.
     """
     
     def __init__(self, width=1024, height=1024, dpi=100):
         """
-        Initialize the scatter plot renderer.
+        Initialize FastScatterPlot.
         
         Parameters:
         -----------
         width : int
-            Width of the plot in pixels
+            Plot width in pixels
         height : int  
-            Height of the plot in pixels
+            Plot height in pixels
         dpi : int
-            Dots per inch for display purposes
+            Dots per inch for output
         """
         self.width = width
         self.height = height
         self.dpi = dpi
-        self.x_lim = None
-        self.y_lim = None
-        self.bitmap = None
         
-    def scatter(self, x, y, color=None, alpha=128, blur_sigma=0.0):
+        # Plot bounds (will be set when scatter is called)
+        self.x_min = None
+        self.x_max = None
+        self.y_min = None
+        self.y_max = None
+        
+        # Internal RGBWT buffer for ultra-fast rendering
+        self._rgbwt = None
+        self._has_data = False
+    
+    def set_xlim(self, x_min, x_max):
+        """Set x-axis limits."""
+        self.x_min = float(x_min)
+        self.x_max = float(x_max)
+    
+    def set_ylim(self, y_min, y_max):
+        """Set y-axis limits."""
+        self.y_min = float(y_min)
+        self.y_max = float(y_max)
+    
+    def scatter(self, x, y, color='blue', alpha=128, **kwargs):
         """
-        Create a scatter plot from x, y coordinates.
+        Add scatter points to the plot.
         
         Parameters:
         -----------
-        x : array-like
-            X coordinates of points
-        y : array-like
-            Y coordinates of points
-        color : str, tuple, or array-like, optional
-            Color specification. Can be a single color or array of colors.
-        alpha : int
-            Alpha transparency value (0-255)
-        blur_sigma : float
-            Standard deviation for Gaussian blur. 0 means no blur.
-            
-        Returns:
-        --------
-        self : FastScatterPlot
-            Returns self for method chaining
+        x, y : array-like
+            Point coordinates
+        color : str, tuple, or array-like
+            Point color(s)
+        alpha : int or array-like
+            Alpha values (0-255)
+        **kwargs : dict
+            Additional arguments (ignored for performance)
         """
         # Convert to numpy arrays
         x = np.asarray(x, dtype=np.float64)
@@ -68,44 +76,94 @@ class FastScatterPlot:
         if len(x) != len(y):
             raise ValueError("x and y must have the same length")
         
-        # Create xy coordinate array
+        # Set bounds automatically if not set
+        if self.x_min is None:
+            self.x_min = np.min(x)
+            self.x_max = np.max(x)
+        if self.y_min is None:
+            self.y_min = np.min(y)
+            self.y_max = np.max(y)
+        
+        # Prepare coordinates
         xy = np.column_stack([x, y])
         
-        # Set limits if not already set
-        if self.x_lim is None:
-            margin_x = (x.max() - x.min()) * 0.05
-            self.x_lim = (x.min() - margin_x, x.max() + margin_x)
-        if self.y_lim is None:
-            margin_y = (y.max() - y.min()) * 0.05
-            self.y_lim = (y.min() - margin_y, y.max() + margin_y)
+        # Handle colors
+        if isinstance(color, str):
+            # Single color string
+            rgba_color = to_rgba(color)
+            rgba = np.array([int(c * 255) for c in rgba_color[:3]] + [alpha], dtype=np.uint8)
+        elif isinstance(color, (tuple, list)) and len(color) in [3, 4]:
+            # Single RGB or RGBA tuple
+            if len(color) == 3:
+                rgba = np.array([int(c * 255) for c in color] + [alpha], dtype=np.uint8)
+            else:
+                rgba = np.array([int(c * 255) for c in color], dtype=np.uint8)
+        elif hasattr(color, '__len__') and len(color) == len(x):
+            # Array of colors
+            if hasattr(color[0], '__len__'):
+                # Array of RGB/RGBA tuples
+                rgba = np.array([[int(c * 255) for c in row] for row in color], dtype=np.uint8)
+                if rgba.shape[1] == 3:
+                    # Add alpha channel
+                    if hasattr(alpha, '__len__'):
+                        alpha_col = np.array(alpha, dtype=np.uint8).reshape(-1, 1)
+                    else:
+                        alpha_col = np.full((len(rgba), 1), alpha, dtype=np.uint8)
+                    rgba = np.hstack([rgba, alpha_col])
+            else:
+                # Array of color strings or single values
+                rgba_list = []
+                for i, c in enumerate(color):
+                    if isinstance(c, str):
+                        rgba_color = to_rgba(c)
+                        a = alpha[i] if hasattr(alpha, '__len__') else alpha
+                        rgba_list.append([int(ch * 255) for ch in rgba_color[:3]] + [a])
+                    else:
+                        a = alpha[i] if hasattr(alpha, '__len__') else alpha
+                        rgba_list.append([int(c * 255), int(c * 255), int(c * 255), a])
+                rgba = np.array(rgba_list, dtype=np.uint8)
+        else:
+            raise ValueError("Invalid color specification")
         
-        # Create color array
-        rgba = create_color_array(len(x), color, alpha)
+        # Render using ultra-fast RGBWT
+        if self._rgbwt is None:
+            # First scatter call - create RGBWT buffer
+            self._rgbwt = scatter_points_rgbwt(
+                xy, rgba, self.x_min, self.x_max, self.y_min, self.y_max,
+                self.width, self.height
+            )
+        else:
+            # Subsequent calls - accumulate into existing buffer
+            new_rgbwt = scatter_points_rgbwt(
+                xy, rgba, self.x_min, self.x_max, self.y_min, self.y_max,
+                self.width, self.height
+            )
+            
+            # Combine RGBWT buffers (additive for RGBW, multiplicative for T)
+            self._rgbwt[:, :, :4] += new_rgbwt[:, :, :4]  # Add RGBW
+            self._rgbwt[:, :, 4] *= new_rgbwt[:, :, 4]    # Multiply T
         
-        # Render points to bitmap
-        self.bitmap = scatter_points_rgba(
-            xy, rgba, self.x_lim, self.y_lim, self.width, self.height
-        )
-        
-        # Apply blur if requested
-        if blur_sigma > 0:
-            self.bitmap = apply_gaussian_kernel(self.bitmap, blur_sigma)
-        
-        return self
+        self._has_data = True
     
-    def set_xlim(self, x_min, x_max):
-        """Set x-axis limits."""
-        self.x_lim = (float(x_min), float(x_max))
-        return self
-    
-    def set_ylim(self, y_min, y_max):
-        """Set y-axis limits."""
-        self.y_lim = (float(y_min), float(y_max))
-        return self
-    
-    def show(self, title=None, xlabel=None, ylabel=None, figsize=None):
+    def get_bitmap(self):
         """
-        Display the scatter plot using matplotlib.
+        Get the rendered bitmap as RGBA array.
+        
+        Returns:
+        --------
+        ndarray, shape (height, width, 4)
+            RGBA image array
+        """
+        if not self._has_data:
+            # Return empty transparent image
+            return np.zeros((self.height, self.width, 4), dtype=np.uint8)
+        
+        # Convert RGBWT to RGBA
+        return rgbwt_to_rgba(self._rgbwt)
+    
+    def show(self, title=None, xlabel=None, ylabel=None, **kwargs):
+        """
+        Display the plot using matplotlib.
         
         Parameters:
         -----------
@@ -115,27 +173,20 @@ class FastScatterPlot:
             X-axis label
         ylabel : str, optional
             Y-axis label
-        figsize : tuple, optional
-            Figure size in inches
+        **kwargs : dict
+            Additional matplotlib arguments
         """
-        if self.bitmap is None:
-            raise ValueError("No data to plot. Call scatter() first.")
+        # Get the rendered bitmap
+        bitmap = self.get_bitmap()
         
-        # Create figure
-        if figsize is None:
-            figsize = (self.width / self.dpi, self.height / self.dpi)
+        # Create matplotlib figure
+        fig_width = self.width / self.dpi
+        fig_height = self.height / self.dpi
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height), dpi=self.dpi)
         
-        fig, ax = plt.subplots(figsize=figsize, dpi=self.dpi)
-        
-        # Convert bitmap to PIL Image and then to matplotlib format
-        # Note: PIL expects RGBA in different order than our bitmap
-        img_data = self.bitmap.copy()
-        img = Image.fromarray(img_data, 'RGBA')
-        
-        # Display the image
-        ax.imshow(img, extent=[self.x_lim[0], self.x_lim[1], 
-                              self.y_lim[0], self.y_lim[1]], 
-                 aspect='auto', origin='lower')
+        # Display the bitmap
+        ax.imshow(bitmap, extent=[self.x_min, self.x_max, self.y_min, self.y_max],
+                  origin='lower', aspect='auto')
         
         # Set labels and title
         if xlabel:
@@ -145,18 +196,12 @@ class FastScatterPlot:
         if title:
             ax.set_title(title)
         
-        # Set limits
-        ax.set_xlim(self.x_lim)
-        ax.set_ylim(self.y_lim)
-        
         plt.tight_layout()
         plt.show()
-        
-        return self
     
-    def save(self, filename, title=None, xlabel=None, ylabel=None, figsize=None, dpi=None):
+    def save(self, filename, title=None, xlabel=None, ylabel=None, dpi=None, **kwargs):
         """
-        Save the scatter plot to a file.
+        Save the plot to a file.
         
         Parameters:
         -----------
@@ -168,30 +213,25 @@ class FastScatterPlot:
             X-axis label
         ylabel : str, optional
             Y-axis label
-        figsize : tuple, optional
-            Figure size in inches
         dpi : int, optional
-            Resolution for saved image
+            Output DPI (default: use instance DPI)
+        **kwargs : dict
+            Additional matplotlib arguments
         """
-        if self.bitmap is None:
-            raise ValueError("No data to plot. Call scatter() first.")
-        
-        # Create figure
-        if figsize is None:
-            figsize = (self.width / self.dpi, self.height / self.dpi)
         if dpi is None:
             dpi = self.dpi
         
-        fig, ax = plt.subplots(figsize=figsize, dpi=dpi)
+        # Get the rendered bitmap
+        bitmap = self.get_bitmap()
         
-        # Convert bitmap to PIL Image
-        img_data = self.bitmap.copy()
-        img = Image.fromarray(img_data, 'RGBA')
+        # Create matplotlib figure
+        fig_width = self.width / dpi
+        fig_height = self.height / dpi
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height), dpi=dpi)
         
-        # Display the image
-        ax.imshow(img, extent=[self.x_lim[0], self.x_lim[1], 
-                              self.y_lim[0], self.y_lim[1]], 
-                 aspect='auto', origin='lower')
+        # Display the bitmap
+        ax.imshow(bitmap, extent=[self.x_min, self.x_max, self.y_min, self.y_max],
+                  origin='lower', aspect='auto')
         
         # Set labels and title
         if xlabel:
@@ -201,26 +241,14 @@ class FastScatterPlot:
         if title:
             ax.set_title(title)
         
-        # Set limits
-        ax.set_xlim(self.x_lim)
-        ax.set_ylim(self.y_lim)
-        
         plt.tight_layout()
-        plt.savefig(filename, dpi=dpi, bbox_inches='tight')
+        plt.savefig(filename, dpi=dpi, bbox_inches='tight', **kwargs)
         plt.close()
-        
-        return self
     
-    def get_bitmap(self):
-        """
-        Get the raw RGBA bitmap data.
-        
-        Returns:
-        --------
-        numpy.ndarray
-            RGBA bitmap of shape (height, width, 4)
-        """
-        return self.bitmap.copy() if self.bitmap is not None else None
+    def clear(self):
+        """Clear the plot data."""
+        self._rgbwt = None
+        self._has_data = False
 
 
 def quick_scatter(x, y, color=None, alpha=128, blur_sigma=0.0, 
@@ -249,6 +277,6 @@ def quick_scatter(x, y, color=None, alpha=128, blur_sigma=0.0,
         The scatter plot object
     """
     plot = FastScatterPlot(width, height)
-    plot.scatter(x, y, color, alpha, blur_sigma)
+    plot.scatter(x, y, color, alpha)
     plot.show(title, xlabel, ylabel)
     return plot 
