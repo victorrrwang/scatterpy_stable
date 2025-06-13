@@ -80,8 +80,8 @@ static PyObject* scatter_points_rgba_c(PyObject* self, PyObject* args) {
             a = rgba[i * 4 + 3];
         }
         
-        // Calculate pixel offset (flip Y coordinate for image)
-        int offset = ((height - 1 - py) * width + px) * 4;
+        // Calculate pixel offset (no Y-flip since matplotlib will handle orientation)
+        int offset = (py * width + px) * 4;
         
         // Alpha blend with existing pixel
         alpha_blend_rgba(&output[offset], r, g, b, a);
