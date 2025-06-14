@@ -693,7 +693,7 @@ class FastScatterPlot:
         plt.show()
         return self
 
-    def scatter_multi(self, x, y, labels, color_map=None, alpha=0.6, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False, whiteness=0.9, gamma=None):
+    def scatter_multi(self, x, y, labels, color_map=None, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False, whiteness=0.9, gamma=None):
         """
         Plot multiple populations using a label array and blend them.
         Args:
@@ -701,7 +701,6 @@ class FastScatterPlot:
             y (array): Y coordinates (1D)
             labels (array): Integer label for each point (1D, same length as x/y)
             color_map (dict or array): Mapping from label to RGB tuple or array of shape (n_labels, 3) or (n_labels, 4)
-            alpha (float): Alpha value for all populations (0-1)
             blend (bool): Whether to blend populations (default True)
             interpolation (str): Interpolation for imshow
             x_min, x_max, y_min, y_max (float): Data bounds (optional)
@@ -738,7 +737,6 @@ class FastScatterPlot:
             x_pop = x[mask]
             y_pop = y[mask]
             color = np.array(color_map[lab], dtype=np.float32)
-            # Rasterize using the selected backend
             rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), 255], dtype=np.uint8)  # always alpha=1.0
             if self.backend in ["hyper_fast", "hyper_fast_RGBWT"]:
                 rgbwt_buffer = np.zeros((H, W, 5), dtype=np.float32)
@@ -787,7 +785,7 @@ class FastScatterPlot:
                 raise ValueError(f"Unknown backend: {self.backend}")
         # Blend
         if blend:
-            blended = blend_rgba_float3(layers, alpha=alpha)
+            blended = blend_rgba_float3(layers, alpha=1.0) # not sure why but the picure shows transparency
         else:
             blended = np.sum(layers, axis=0)
             blended[..., 3] = np.clip(blended[..., 3], 0, 1)
@@ -903,22 +901,43 @@ if _HAS_NUMBA:
     def blend_rgba_float3_numba(layers, alpha=0.6):
         n_pops, H, W, _ = layers.shape
         out = np.zeros((H, W, 4), dtype=np.float32)
-        alpha_acc = np.zeros((H, W), dtype=np.float32)
-        color_acc = np.zeros((H, W, 3), dtype=np.float32)
+        pop_mask = np.zeros((n_pops, H, W), dtype=np.bool_)
         for i in range(n_pops):
             for y in range(H):
                 for x in range(W):
-                    a = layers[i, y, x, 3]
-                    if a > 0:
-                        for c in range(3):
-                            color_acc[y, x, c] += layers[i, y, x, c] * a
-                        alpha_acc[y, x] += a * alpha
+                    pop_mask[i, y, x] = layers[i, y, x, 3] > 0
+        pop_count = np.zeros((H, W), dtype=np.int32)
         for y in range(H):
             for x in range(W):
-                if alpha_acc[y, x] > 0:
-                    for c in range(3):
-                        out[y, x, c] = color_acc[y, x, c] / (alpha_acc[y, x] + 1e-8)
-                out[y, x, 3] = min(alpha_acc[y, x], 1.0)
+                cnt = 0
+                for i in range(n_pops):
+                    if pop_mask[i, y, x]:
+                        cnt += 1
+                pop_count[y, x] = cnt
+        # Single-pop pixels
+        for i in range(n_pops):
+            for y in range(H):
+                for x in range(W):
+                    if pop_mask[i, y, x] and pop_count[y, x] == 1:
+                        for c in range(3):
+                            out[y, x, c] = layers[i, y, x, c]
+                        out[y, x, 3] = 1.0
+        # Multi-pop pixels
+        for y in range(H):
+            for x in range(W):
+                if pop_count[y, x] > 1:
+                    color_acc = np.zeros(3, dtype=np.float32)
+                    alpha_acc = 0.0
+                    for i in range(n_pops):
+                        a = layers[i, y, x, 3]
+                        if a > 0:
+                            for c in range(3):
+                                color_acc[c] += layers[i, y, x, c] * a
+                            alpha_acc += a * alpha
+                    if alpha_acc > 0:
+                        for c in range(3):
+                            out[y, x, c] = color_acc[c] / (alpha_acc + 1e-8)
+                    out[y, x, 3] = min(alpha_acc, 1.0)
         return out
 else:
     blend_rgba_float3_numba = None 

@@ -693,7 +693,7 @@ class FastScatterPlot:
         plt.show()
         return self
 
-    def scatter_multi(self, x, y, labels, color_map=None, alpha=0.6, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False, whiteness=0.9, gamma=None):
+    def scatter_multi(self, x, y, labels, color_map=None, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False, whiteness=0.9, gamma=None):
         """
         Plot multiple populations using a label array and blend them.
         Args:
@@ -701,7 +701,6 @@ class FastScatterPlot:
             y (array): Y coordinates (1D)
             labels (array): Integer label for each point (1D, same length as x/y)
             color_map (dict or array): Mapping from label to RGB tuple or array of shape (n_labels, 3) or (n_labels, 4)
-            alpha (float): Alpha value for all populations (0-1)
             blend (bool): Whether to blend populations (default True)
             interpolation (str): Interpolation for imshow
             x_min, x_max, y_min, y_max (float): Data bounds (optional)
@@ -738,7 +737,6 @@ class FastScatterPlot:
             x_pop = x[mask]
             y_pop = y[mask]
             color = np.array(color_map[lab], dtype=np.float32)
-            # Rasterize using the selected backend
             rgba_color = np.array([int(color[0]*255), int(color[1]*255), int(color[2]*255), 255], dtype=np.uint8)  # always alpha=1.0
             if self.backend in ["hyper_fast", "hyper_fast_RGBWT"]:
                 rgbwt_buffer = np.zeros((H, W, 5), dtype=np.float32)
@@ -787,7 +785,7 @@ class FastScatterPlot:
                 raise ValueError(f"Unknown backend: {self.backend}")
         # Blend
         if blend:
-            blended = blend_rgba_float3(layers, alpha=alpha)
+            blended = blend_rgba_float3(layers, alpha=1.0)
         else:
             blended = np.sum(layers, axis=0)
             blended[..., 3] = np.clip(blended[..., 3], 0, 1)
