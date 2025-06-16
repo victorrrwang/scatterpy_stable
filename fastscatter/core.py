@@ -785,7 +785,7 @@ class FastScatterPlot:
                 raise ValueError(f"Unknown backend: {self.backend}")
         # Blend
         if blend:
-            blended = blend_rgba_float3(layers, alpha=1.0)
+            blended = blend_rgba_float4(layers)
         else:
             blended = np.sum(layers, axis=0)
             blended[..., 3] = np.clip(blended[..., 3], 0, 1)
@@ -941,3 +941,26 @@ if _HAS_NUMBA:
         return out
 else:
     blend_rgba_float3_numba = None 
+
+def blend_rgba_float4(layers):
+    """
+    Fast blend: for each pixel, if any population contributes, output color is the average of the contributors, alpha=1.
+    No transparency, no alpha weighting, just average the RGB of all contributors.
+    Args:
+        layers: np.ndarray, shape (n_pops, H, W, 4), float32, values in [0, 1]
+    Returns:
+        out: np.ndarray, shape (H, W, 4), float32, values in [0, 1]
+    """
+    n_pops, H, W, _ = layers.shape
+    out = np.zeros((H, W, 4), dtype=np.float32)
+    contrib_count = np.sum(layers[..., 3] > 0, axis=0)  # (H, W)
+    for c in range(3):
+        # Sum the color channel where alpha > 0
+        color_sum = np.sum(layers[..., c] * (layers[..., 3] > 0), axis=0)
+        # Avoid division by zero
+        mask = contrib_count > 0
+        out[..., c][mask] = color_sum[mask] / contrib_count[mask]
+    out[..., 3][contrib_count > 0] = 1.0
+    # All other pixels remain transparent
+    np.clip(out, 0, 1, out=out)
+    return out 
