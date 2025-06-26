@@ -1,9 +1,0 @@
-Metadata-Version: 2.1
-Name: fastscatter
-Version: 0.1.0
-Summary: High-performance scatter plotting for large datasets
-Author: FastScatter Team
-Requires-Python: >=3.8
-Requires-Dist: numpy<2,>=1.20.0
-Requires-Dist: matplotlib>=3.5.0
-Requires-Dist: pillow>=8.0.0
