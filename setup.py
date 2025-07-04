@@ -14,7 +14,7 @@ setup(
     name='fastscatter',
     version='0.1.0',
     description='High-performance scatter plotting for large datasets',
-    author='FastScatter Team',
+    author='Victor Wang',
     packages=['fastscatter'],
     ext_modules=[scatter_ext],
     install_requires=[

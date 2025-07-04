@@ -530,7 +530,8 @@ class FastScatterBuffer:
 class FastScatterPlot:
     """High-performance scatter plotting class with matplotlib-like interface."""
     
-    def __init__(self, width=128, height=128, figsize=(8, 8), dpi=100, backend="hyper_fast"):
+    def __init__(self, width=128, height=128, figsize=(8, 8), dpi=100, backend="hyper_fast", 
+                 tick_interval=None, tick_format=None, tick_label_size=None):
         """Initialize FastScatterPlot with matplotlib-like interface.
         
         Args:
@@ -539,6 +540,9 @@ class FastScatterPlot:
             figsize (tuple): Figure size in inches (width, height)
             dpi (int): Dots per inch for matplotlib figure
             backend (str): Rendering backend to use
+            tick_interval (float, optional): Interval between ticks (e.g., 0.5, 1.0)
+            tick_format (str, optional): Format string for tick labels (e.g., '%.1f', '%.2f')
+            tick_label_size (float, optional): Size of tick labels in points
         """
         self.width = width
         self.height = height
@@ -552,8 +556,13 @@ class FastScatterPlot:
         self.y = None
         self.colors = None
         self.alpha = None
+        
+        # Store tick parameters to apply when plot is created
+        self.tick_interval = tick_interval
+        self.tick_format = tick_format
+        self.tick_label_size = tick_label_size
     
-    def scatter(self, x, y, colors=None, color='blue', interpolation='none', x_min=-0.5, x_max=4.5, y_min=-0.5, y_max=4.5, whiteness=0.9, gamma=None, return_raster=False):
+    def scatter(self, x, y, colors=None, color='blue', interpolation='none', x_min=-0.5, x_max=4.5, y_min=-0.5, y_max=4.5, whiteness=1, gamma=None, return_raster=False):
         """
         Plot scatter points with matplotlib-like interface or return raster only.
         Args:
@@ -654,6 +663,15 @@ class FastScatterPlot:
         self.ax.set_xlim(x_min, x_max)
         self.ax.set_ylim(y_min, y_max)
         self.ax.axis('on')
+        # Apply tick parameters if specified in constructor
+        if self.tick_interval is not None:
+            self.set_tick_interval(self.tick_interval, axis='both')
+        else:
+            self.set_tick_interval(1, axis='both')
+        if self.tick_format is not None:
+            self.set_tick_format(self.tick_format, axis='both')
+        if self.tick_label_size is not None:
+            self.set_tick_label_size(self.tick_label_size, axis='both', which='major')
         return self
     
     def set_title(self, title, **kwargs):
@@ -676,6 +694,128 @@ class FastScatterPlot:
         self.ax.grid(visible, **kwargs)
         return self
     
+    def set_tick_params(self, axis='both', which='major', **kwargs):
+        """Set tick parameters with matplotlib-like interface.
+        
+        Args:
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+            which (str): 'major', 'minor', or 'both' - which ticks to modify
+            **kwargs: Additional parameters to pass to tick_params
+                - length (float): Length of tick marks in points
+                - width (float): Width of tick marks in points
+                - labelsize (float): Size of tick labels in points
+                - labelcolor (str): Color of tick labels
+                - direction (str): 'in', 'out', or 'inout'
+                - pad (float): Distance between tick and label in points
+                - color (str): Color of tick marks
+                - bottom, top, left, right (bool): Show ticks on these sides
+        """
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        self.ax.tick_params(axis=axis, which=which, **kwargs)
+        return self
+    
+    def set_tick_interval(self, interval, axis='both'):
+        """Set tick interval using matplotlib's MultipleLocator.
+        
+        Args:
+            interval (float): Interval between ticks (e.g., 0.5 for ticks at 0, 0.5, 1.0, etc.)
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+        """
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        
+        from matplotlib.ticker import MultipleLocator
+        
+        if axis in ['x', 'both']:
+            self.ax.xaxis.set_major_locator(MultipleLocator(interval))
+        if axis in ['y', 'both']:
+            self.ax.yaxis.set_major_locator(MultipleLocator(interval))
+        
+        return self
+    
+    def set_tick_format(self, format_str, axis='both'):
+        """Set tick label format using matplotlib's FormatStrFormatter.
+        
+        Args:
+            format_str (str): Format string (e.g., '%.1f' for 1 decimal place)
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+        """
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        
+        import matplotlib.pyplot as plt
+        from matplotlib.ticker import FormatStrFormatter
+        
+        formatter = FormatStrFormatter(format_str)
+        
+        if axis in ['x', 'both']:
+            self.ax.xaxis.set_major_formatter(formatter)
+        if axis in ['y', 'both']:
+            self.ax.yaxis.set_major_formatter(formatter)
+        
+        return self
+    
+    def set_tick_length(self, length, axis='both', which='major'):
+        """Set tick mark length.
+        
+        Args:
+            length (float): Length of tick marks in points
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+            which (str): 'major', 'minor', or 'both' - which ticks to modify
+        """
+        return self.set_tick_params(axis=axis, which=which, length=length)
+    
+    def set_tick_width(self, width, axis='both', which='major'):
+        """Set tick mark width.
+        
+        Args:
+            width (float): Width of tick marks in points
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+            which (str): 'major', 'minor', or 'both' - which ticks to modify
+        """
+        return self.set_tick_params(axis=axis, which=which, width=width)
+    
+    def set_tick_label_size(self, size, axis='both', which='major'):
+        """Set tick label size.
+        
+        Args:
+            size (float): Size of tick labels in points
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+            which (str): 'major', 'minor', or 'both' - which ticks to modify
+        """
+        return self.set_tick_params(axis=axis, which=which, labelsize=size)
+    
+    def set_tick_direction(self, direction, axis='both', which='major'):
+        """Set tick direction.
+        
+        Args:
+            direction (str): 'in', 'out', or 'inout'
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+            which (str): 'major', 'minor', or 'both' - which ticks to modify
+        """
+        return self.set_tick_params(axis=axis, which=which, direction=direction)
+    
+    def set_tick_color(self, color, axis='both', which='major'):
+        """Set tick mark color.
+        
+        Args:
+            color (str): Color of tick marks
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+            which (str): 'major', 'minor', or 'both' - which ticks to modify
+        """
+        return self.set_tick_params(axis=axis, which=which, color=color)
+    
+    def set_tick_label_color(self, color, axis='both', which='major'):
+        """Set tick label color.
+        
+        Args:
+            color (str): Color of tick labels
+            axis (str): 'x', 'y', or 'both' - which axis to modify
+            which (str): 'major', 'minor', or 'both' - which ticks to modify
+        """
+        return self.set_tick_params(axis=axis, which=which, labelcolor=color)
+    
     def save(self, filename, dpi=None):
         """Save plot to file with matplotlib-like interface."""
         if dpi is None:
@@ -693,7 +833,7 @@ class FastScatterPlot:
         plt.show()
         return self
 
-    def scatter_multi(self, x, y, labels, color_map=None, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False, whiteness=0.9, gamma=None):
+    def scatter_multi(self, x, y, labels, color_map=None, blend=True, interpolation='none', x_min=None, x_max=None, y_min=None, y_max=None, return_raster=False, whiteness=1, gamma=None):
         """
         Plot multiple populations using a label array and blend them.
         Args:
@@ -805,6 +945,15 @@ class FastScatterPlot:
         self.ax.set_xlim(x_min, x_max)
         self.ax.set_ylim(y_min, y_max)
         self.ax.axis('on')
+        # Apply tick parameters if specified in constructor
+        if self.tick_interval is not None:
+            self.set_tick_interval(self.tick_interval, axis='both')
+        else:
+            self.set_tick_interval(1, axis='both')
+        if self.tick_format is not None:
+            self.set_tick_format(self.tick_format, axis='both')
+        if self.tick_label_size is not None:
+            self.set_tick_label_size(self.tick_label_size, axis='both', which='major')
         return self
 
 # Convenience function for quick plotting
@@ -824,9 +973,27 @@ def scatter(x, y, colors=None,  color='blue', width=800, height=600,
     if 'grid' in kwargs:
         plot.grid(kwargs['grid'])
     
+    # Apply tick parameters if provided
+    if 'tick_length' in kwargs:
+        plot.set_tick_length(kwargs['tick_length'])
+    if 'tick_width' in kwargs:
+        plot.set_tick_width(kwargs['tick_width'])
+    if 'tick_label_size' in kwargs:
+        plot.set_tick_label_size(kwargs['tick_label_size'])
+    if 'tick_direction' in kwargs:
+        plot.set_tick_direction(kwargs['tick_direction'])
+    if 'tick_color' in kwargs:
+        plot.set_tick_color(kwargs['tick_color'])
+    if 'tick_label_color' in kwargs:
+        plot.set_tick_label_color(kwargs['tick_label_color'])
+    if 'tick_interval' in kwargs:
+        plot.set_tick_interval(kwargs['tick_interval'])
+    if 'tick_format' in kwargs:
+        plot.set_tick_format(kwargs['tick_format'])
+    
     return plot 
 
-def scale_toward_white(rgbwt, base_color=(0, 0, 255), whiteness=0.9, gamma=None):
+def scale_toward_white(rgbwt, base_color=(0, 0, 255), whiteness=1, gamma=None):
     """
     Scale RGB values in an RGBWT buffer toward white based on density (weight channel).
     Args:
