@@ -15,6 +15,8 @@ setup(
     version='0.1.0',
     description='High-performance scatter plotting for large datasets',
     author='Victor Wang',
+    author_email='victorrwang@gmail.com',
+    license='Proprietary',
     packages=['fastscatter'],
     ext_modules=[scatter_ext],
     install_requires=[
@@ -24,4 +26,17 @@ setup(
     ],
     python_requires='>=3.8',
     zip_safe=False,
+    classifiers=[
+        'Development Status :: 4 - Beta',
+        'Intended Audience :: Science/Research',
+        'Intended Audience :: Developers',
+        'Topic :: Scientific/Engineering :: Visualization',
+        'License :: Other/Proprietary License',
+        'Programming Language :: Python :: 3',
+        'Programming Language :: Python :: 3.8',
+        'Programming Language :: Python :: 3.9',
+        'Programming Language :: Python :: 3.10',
+        'Programming Language :: Python :: 3.11',
+        'Programming Language :: Python :: 3.12',
+    ],
 ) 

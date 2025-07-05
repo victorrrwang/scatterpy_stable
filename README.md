@@ -95,6 +95,48 @@ Save the plot to file.
 ##### get_bitmap()
 Get the raw RGBA bitmap data as numpy array.
 
+##### Axis Labels and Titles
+```python
+set_title(title, **kwargs)           # Set plot title
+set_xlabel(label, **kwargs)          # Set x-axis label
+set_ylabel(label, **kwargs)          # Set y-axis label
+grid(visible=True, **kwargs)         # Show/hide grid
+```
+
+##### Tick Control
+```python
+# Tick intervals and formatting
+set_tick_interval(interval, axis='both')     # Set tick spacing (e.g., 0.5)
+set_tick_format(format_str, axis='both')     # Set tick format (e.g., '%.1f')
+
+# Tick appearance
+set_tick_length(length, axis='both')         # Set tick mark length
+set_tick_width(width, axis='both')           # Set tick mark width
+set_tick_label_size(size, axis='both')       # Set tick label size
+set_tick_direction(direction, axis='both')   # Set tick direction ('in', 'out', 'inout')
+set_tick_color(color, axis='both')           # Set tick mark color
+set_tick_label_color(color, axis='both')     # Set tick label color
+
+# Custom tick positions and labels
+set_xticks(ticks, labels=None, **kwargs)     # Set x-axis tick positions and optional labels
+set_yticks(ticks, labels=None, **kwargs)     # Set y-axis tick positions and optional labels
+set_xticklabels(labels, **kwargs)            # Set custom x-axis tick labels
+set_yticklabels(labels, **kwargs)            # Set custom y-axis tick labels
+
+# Get current tick information
+get_xticks()                                 # Get current x-axis tick positions
+get_yticks()                                 # Get current y-axis tick positions
+get_xticklabels()                           # Get current x-axis tick labels
+get_yticklabels()                           # Get current y-axis tick labels
+```
+
+##### Data Clipping
+```python
+# Clip data to minimum bounds
+scatter(x, y, x_min=0, y_min=-1)            # Clip x ≥ 0, y ≥ -1
+scatter_multi(x, y, labels, x_min=0)        # Clip x ≥ 0 for multi-population plots
+```
+
 ### Core Functions
 
 #### scatter_points_rgba(xy, rgba, x_lim, y_lim, width=1024, height=1024)
@@ -159,6 +201,74 @@ print(f"Matplotlib: {mpl_time:.3f}s")
 print(f"Speedup: {mpl_time/fast_time:.1f}x")
 ```
 
+### Advanced Tick Control
+```python
+from fastscatter import FastScatterPlot
+import numpy as np
+
+# Generate data
+x = np.random.randn(10000)
+y = np.random.randn(10000)
+
+# Create plot with custom ticks
+plot = (FastScatterPlot(width=800, height=600)
+        .scatter(x, y, color='blue')
+        .set_title('Custom Tick Example')
+        .set_xlabel('X Values')
+        .set_ylabel('Y Values')
+        .set_xticks([-3, -1, 0, 1, 3], labels=['Very Low', 'Low', 'Zero', 'High', 'Very High'])
+        .set_yticks([-2, 0, 2], labels=['Bottom', 'Middle', 'Top'])
+        .set_tick_interval(0.5, axis='both')
+        .set_tick_format('%.1f', axis='both')
+        .set_tick_label_size(12)
+        .grid(True))
+
+plot.save('custom_ticks.png')
+```
+
+### Data Clipping
+```python
+# Generate data with negative values
+x = np.random.randn(10000) * 2
+y = np.random.randn(10000) * 2
+
+# Clip data to minimum bounds
+plot = FastScatterPlot(width=800, height=600)
+plot.scatter(x, y, color='red', x_min=0, y_min=-1)  # Clip x ≥ 0, y ≥ -1
+plot.set_title('Data Clipping Example')
+plot.set_xlabel('X Values (clipped to ≥ 0)')
+plot.set_ylabel('Y Values (clipped to ≥ -1)')
+plot.save('data_clipping.png')
+```
+
+### Convenience Function with All Features
+```python
+from fastscatter import scatter
+
+# Use convenience function with all new features
+plot = scatter(
+    x, y, 
+    color='green',
+    width=800, 
+    height=600,
+    title='Convenience Function Example',
+    xlabel='X Values',
+    ylabel='Y Values',
+    x_min=0,                    # Data clipping
+    y_min=-1,                   # Data clipping
+    xticks=[0, 1, 2, 3],       # Custom tick positions
+    xticklabels=['Start', 'Low', 'High', 'End'],  # Custom labels
+    yticks=[-1, 0, 1],         # Custom tick positions
+    yticklabels=['Bottom', 'Middle', 'Top'],      # Custom labels
+    tick_interval=0.5,          # Tick spacing
+    tick_format='%.1f',         # Tick format
+    tick_label_size=12,         # Label size
+    grid=True                   # Show grid
+)
+
+plot.save('convenience_example.png')
+```
+
 ## Architecture
 
 FastScatter follows the same approach as the R speedyflowplot package:
@@ -192,7 +302,11 @@ Contributions are welcome! Please feel free to submit pull requests or open issu
 
 ## License
 
-This project is licensed under the GPL-3.0 License - see the LICENSE file for details.
+This project is licensed under a Proprietary License - see the LICENSE file for details.
+
+**Copyright (c) 2024 Victor Wang. All rights reserved.**
+
+The FastScatter software is proprietary and confidential. Commercial use requires a separate license agreement. For licensing inquiries, please contact: victorrwang@gmail.com
 
 ## Acknowledgments
 
