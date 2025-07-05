@@ -581,6 +581,12 @@ class FastScatterPlot:
         self.x = np.asarray(x, dtype=np.float64)
         self.y = np.asarray(y, dtype=np.float64)
         self.alpha = int(1 * 255)
+        
+        # Apply clipping to minimum bounds if specified
+        if x_min is not None:
+            self.x = np.maximum(self.x, x_min)
+        if y_min is not None:
+            self.y = np.maximum(self.y, y_min)
         # Parse color to RGBA and RGB tuple
         if colors is None:
             if isinstance(color, str):
@@ -816,6 +822,92 @@ class FastScatterPlot:
         """
         return self.set_tick_params(axis=axis, which=which, labelcolor=color)
     
+    def set_xticks(self, ticks, labels=None, **kwargs):
+        """Set x-axis tick positions and optionally custom labels.
+        
+        Args:
+            ticks (array-like): Tick positions
+            labels (array-like, optional): Custom labels for the ticks
+            **kwargs: Additional parameters to pass to set_xticks
+        """
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        
+        if labels is not None:
+            self.ax.set_xticks(ticks, labels=labels, **kwargs)
+        else:
+            self.ax.set_xticks(ticks, **kwargs)
+        
+        return self
+    
+    def set_yticks(self, ticks, labels=None, **kwargs):
+        """Set y-axis tick positions and optionally custom labels.
+        
+        Args:
+            ticks (array-like): Tick positions
+            labels (array-like, optional): Custom labels for the ticks
+            **kwargs: Additional parameters to pass to set_yticks
+        """
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        
+        if labels is not None:
+            self.ax.set_yticks(ticks, labels=labels, **kwargs)
+        else:
+            self.ax.set_yticks(ticks, **kwargs)
+        
+        return self
+    
+    def set_xticklabels(self, labels, **kwargs):
+        """Set custom x-axis tick labels.
+        
+        Args:
+            labels (array-like): Custom labels for the ticks
+            **kwargs: Additional parameters to pass to set_xticklabels
+        """
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        
+        self.ax.set_xticklabels(labels, **kwargs)
+        return self
+    
+    def set_yticklabels(self, labels, **kwargs):
+        """Set custom y-axis tick labels.
+        
+        Args:
+            labels (array-like): Custom labels for the ticks
+            **kwargs: Additional parameters to pass to set_yticklabels
+        """
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        
+        self.ax.set_yticklabels(labels, **kwargs)
+        return self
+    
+    def get_xticks(self):
+        """Get current x-axis tick positions."""
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        return self.ax.get_xticks()
+    
+    def get_yticks(self):
+        """Get current y-axis tick positions."""
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        return self.ax.get_yticks()
+    
+    def get_xticklabels(self):
+        """Get current x-axis tick labels."""
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        return self.ax.get_xticklabels()
+    
+    def get_yticklabels(self):
+        """Get current y-axis tick labels."""
+        if self.ax is None:
+            raise ValueError("No plot created yet. Call scatter() first.")
+        return self.ax.get_yticklabels()
+    
     def save(self, filename, dpi=None):
         """Save plot to file with matplotlib-like interface."""
         if dpi is None:
@@ -854,6 +946,12 @@ class FastScatterPlot:
         y = np.asarray(y, dtype=np.float64)
         labels = np.asarray(labels)
         assert x.shape == y.shape == labels.shape, "x, y, and labels must have the same shape"
+        
+        # Apply clipping to minimum bounds if specified
+        if x_min is not None:
+            x = np.maximum(x, x_min)
+        if y_min is not None:
+            y = np.maximum(y, y_min)
         unique_labels = np.unique(labels)
         n_pops = len(unique_labels)
         # Color map: dict or array
@@ -990,6 +1088,18 @@ def scatter(x, y, colors=None,  color='blue', width=800, height=600,
         plot.set_tick_interval(kwargs['tick_interval'])
     if 'tick_format' in kwargs:
         plot.set_tick_format(kwargs['tick_format'])
+    
+    # Apply custom tick positions and labels if provided
+    if 'xticks' in kwargs:
+        if 'xticklabels' in kwargs:
+            plot.set_xticks(kwargs['xticks'], labels=kwargs['xticklabels'])
+        else:
+            plot.set_xticks(kwargs['xticks'])
+    if 'yticks' in kwargs:
+        if 'yticklabels' in kwargs:
+            plot.set_yticks(kwargs['yticks'], labels=kwargs['yticklabels'])
+        else:
+            plot.set_yticks(kwargs['yticks'])
     
     return plot 
 
