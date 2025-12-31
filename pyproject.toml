@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64", "wheel", "numpy>=1.20.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fastscatter"
+version = "0.1.0"
+description = "High-performance scatter plotting for large datasets"
+readme = "README.md"
+requires-python = ">=3.8"
+authors = [
+    {name = "FastScatter Team"}
+]
+dependencies = [
+    "numpy>=1.20.0,<2",
+    "matplotlib>=3.5.0",
+    "pillow>=8.0.0"
+]
+classifiers = [
+    "Programming Language :: Python :: 3"
+]
