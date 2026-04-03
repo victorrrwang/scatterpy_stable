@@ -700,6 +700,41 @@ class FastScatterPlot:
         self.ax.grid(visible, **kwargs)
         return self
     
+    def axvline(self, x, **kwargs):
+        """Add a vertical line to the plot.
+        
+        Parameters:
+        -----------
+        x : float
+            x-position of the vertical line
+        **kwargs : dict
+            Additional arguments passed to matplotlib's axvline
+            (color, linestyle, linewidth, alpha, label, etc.)
+        """
+        if not hasattr(self, 'ax'):
+            # Create axes if they don't exist
+            self.ax = self.figure.add_subplot(111)
+        
+        return self.ax.axvline(x, **kwargs)
+    
+    def axhline(self, y, **kwargs): 
+        """Add a horizontal line to the plot.
+        
+        Parameters:
+        -----------
+        y : float
+            y-position of the horizontal line
+        **kwargs : dict
+            Additional arguments passed to matplotlib's axhline
+            (color, linestyle, linewidth, alpha, label, etc.)
+        """
+        if not hasattr(self, 'ax'):
+            self.ax = self.figure.add_subplot(111)
+        
+        return self.ax.axhline(y, **kwargs)
+
+
+    
     def set_tick_params(self, axis='both', which='major', **kwargs):
         """Set tick parameters with matplotlib-like interface.
         
